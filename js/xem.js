@@ -1,0 +1,351 @@
+// Trang xem portfolio: công khai, không cần đăng nhập.
+import { $, h, icon, sheet, safeUrl, prettyUrl, hostOf, formatSize } from './chung.js';
+import { renderText, linkTo } from './van-ban.js';
+import { normalize, publicCopy, hasMore } from './du-lieu.js';
+import { loadPublished, fileUrl } from './kho.js';
+import { describeLink } from './lien-ket.js';
+import { openZoom } from './phong-to.js';
+
+const PREVIEW = new URLSearchParams(location.search).has('xemthu') && window.parent !== window;
+const page = $('#trang');
+const siteUrl = new URL('./', location.href).href;
+let data;
+
+// --- Hình --------------------------------------------------------------------
+
+const zoomList = (images) => images.map((image) => ({
+  full: fileUrl(image), thumb: image.path ? fileUrl(image, { thumb: true }) : '', w: image.w, h: image.h, note: image.note,
+}));
+
+function pictureButton(images, index, title, { eager = false, full = false } = {}) {
+  const image = images[index];
+  return h('button', {
+    class: 'the-hinh', type: 'button', 'aria-label': `Phóng to hình: ${image.note || title || 'hình minh họa'}`,
+    onclick: () => openZoom(zoomList(images), index),
+  },
+  h('img', {
+    src: fileUrl(image, { thumb: !full }), alt: image.note || '', loading: eager ? 'eager' : 'lazy', decoding: 'async',
+    width: image.w || undefined, height: image.h || undefined,
+  }),
+  h('span', { class: 'kinh' }, icon('phongTo')));
+}
+
+// --- Phần đầu: khuôn bế hộp giấy có ảnh chân dung ở mặt trước -------------------
+
+const CUT = 'M56 160V54H60V38Q60 22 76 22H236Q252 22 252 38V54H256V160L260 96Q261 84 273 84H340Q351 84 354 94L366 160H566L578 94Q581 84 592 84H659Q671 84 672 96L676 160V440L672 504Q671 516 659 516H592Q581 516 578 506L566 440V546H562V562Q562 578 546 578H386Q370 578 370 562V546H366V440L354 506Q351 516 340 516H273Q261 516 260 504L256 440H56L24 422V178Z';
+const CREASE = 'M56 160V440M256 160V440M366 160V440M566 160V440M56 160H366M566 160H676M256 440H676M60 54H252M370 546H562';
+const HANDLING = 'M284 200V176M276 184L284 175L292 184M311 200V176M303 184L311 175L319 184M338 200V176M330 184L338 175L346 184M280 208H342'
+  + 'M294 240H328Q328 268 311 270Q294 268 294 240ZM311 270V292M299 293H323'
+  + 'M311 322V356Q311 364 304 364Q298 364 298 358M285 342Q287 322 311 322Q335 322 337 342Q328 335 320 342Q311 335 302 342Q294 335 285 342Z';
+
+function dieline(profile) {
+  const initials = profile.name.trim().split(/\s+/).map((w) => w[0]).slice(-2).join('').toUpperCase() || 'CV';
+  const holder = document.createElement('template');
+  holder.innerHTML = `
+    <svg class="khuon" viewBox="6 6 690 590" preserveAspectRatio="xMinYMin slice" role="img">
+      <path class="bong" d="${CUT}" transform="translate(9 11)"/>
+      <path class="bia" d="${CUT}"/>
+      <text x="156" y="122" text-anchor="middle" font-size="35">Portfolio</text>
+      <g><path d="M32 196h18v22H32z" fill="#00aeef"/><path d="M32 222h18v22H32z" fill="#ec008c"/><path d="M32 248h18v22H32z" fill="#fff200"/><path d="M32 274h18v22H32z" fill="#111"/>
+      <path d="M32 300h18v22H32z" fill="#7fd6f7"/><path d="M32 326h18v22H32z" fill="#f57fc5"/><path d="M32 352h18v22H32z" fill="#fff87f"/><path d="M32 378h18v22H32z" fill="#888"/></g>
+      <rect class="nen-anh" x="67" y="171" width="178" height="258" fill="#111"/>
+      <text class="chu-tat" x="156" y="322" text-anchor="middle" font-size="76"></text>
+      <path class="net" d="${HANDLING}"/>
+      <g class="chi-rong"><text class="doc" x="0" y="0" text-anchor="middle" font-size="25" transform="translate(630 300) rotate(-90)"></text><g class="o-qr"></g></g>
+      <path class="can" d="${CREASE}"/><path class="cat" d="${CUT}"/>
+      <path class="dau-cat" d="M8 160H18M8 440H18M56 8V16M256 8V16M366 8V16M566 8V16M676 8V16M682 160H694M682 440H694"/>
+    </svg>`;
+  const svg = holder.content.querySelector('svg');
+  svg.setAttribute('aria-label', `Khuôn bế hộp giấy trải phẳng, ${profile.avatar ? 'ảnh chân dung' : 'chữ viết tắt tên'} ở mặt trước`);
+  const mark = svg.querySelector('.chu-tat');
+  mark.textContent = initials;
+  mark.style.fill = 'var(--nen)';
+  const name = svg.querySelector('.doc');
+  name.textContent = profile.name;
+  if (profile.name.length > 18) name.setAttribute('font-size', String(Math.max(13, 450 / profile.name.length)));
+  if (profile.avatar) {
+    const picture = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+    for (const [key, value] of Object.entries({ href: fileUrl(profile.avatar), x: 67, y: 171, width: 178, height: 258, preserveAspectRatio: 'xMidYMin slice' })) picture.setAttribute(key, value);
+    mark.replaceWith(picture);
+  }
+  import('./ma-qr.js').then(({ qrElement }) => {
+    const qr = qrElement(siteUrl);
+    for (const [key, value] of Object.entries({ x: 386, y: 206, width: 160, height: 160 })) qr.setAttribute(key, value);
+    const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    for (const [key, value] of Object.entries({ x: 466, y: 388, 'text-anchor': 'middle', 'font-size': 13 })) label.setAttribute(key, value);
+    label.textContent = 'Quét để mở trang này';
+    svg.querySelector('.o-qr').append(qr, label);
+  });
+  const alt = `Ảnh chân dung ${profile.name}`.trim();
+  return profile.avatar
+    ? h('button', { class: 'khuon-khung khuon-nut the-hinh-khuon', type: 'button', 'aria-label': `Phóng to ${alt.toLowerCase()}`, onclick: () => openZoom(zoomList([{ ...profile.avatar, note: alt }])) }, svg)
+    : h('div', { class: 'khuon-khung' }, svg);
+}
+
+const contactList = (profile) => [
+  profile.phone.trim() && { icon: 'goi', label: 'Gọi điện', text: profile.phone, href: `tel:${profile.phone.replace(/[^\d+]/g, '')}` },
+  profile.email.trim() && { icon: 'thu', label: 'Gửi email', text: profile.email, href: `mailto:${profile.email.trim()}` },
+  ...profile.links.map((l) => ({ icon: 'ngoai', label: l.label || hostOf(safeUrl(l.url)), text: l.label || prettyUrl(safeUrl(l.url)), href: safeUrl(l.url) })),
+].filter(Boolean);
+
+function renderHero({ profile }) {
+  const contacts = contactList(profile);
+  const facts = [...profile.facts.map((f) => [f.label, f.value]), profile.place.trim() && ['Khu vực', profile.place]].filter(Boolean);
+  return h('header', { class: 'dau' }, h('div', { class: 'khung' },
+    h('div', { class: 'dau-a' },
+      h('h1', { class: 'ten' }, profile.name || 'Portfolio'),
+      profile.headline && h('p', { class: 'nghe' }, profile.headline)),
+    dieline(profile),
+    h('div', { class: 'dau-b' },
+      profile.intro.trim() && h('div', { class: 'gioi-thieu van-ban' }, renderText(profile.intro)),
+      (profile.cv || contacts.length > 0) && h('div', { class: 'lien-he' },
+        profile.cv && h('a', { class: 'nut', href: fileUrl(profile.cv, { download: true }) }, icon('tai'), 'Tải CV'),
+        contacts.map((c) => {
+          const link = linkTo(c.href, icon(c.icon), c.label);
+          link.className = `nut ${profile.cv ? 'nut-vien' : ''}`;
+          return link;
+        })),
+      facts.length > 0 && h('dl', { class: 'thong-tin' }, facts.map(([label, value]) => [h('dt', {}, label), h('dd', {}, value)])))));
+}
+
+// --- Các mục -------------------------------------------------------------------
+
+function countText(item) {
+  const videos = item.links.filter((l) => ['video', 'media'].includes(describeLink(l.url).kind)).length;
+  return [
+    item.images.length > 1 && `${item.images.length} hình`,
+    videos && `${videos} video`,
+    item.files.length && `${item.files.length} tệp`,
+    item.links.length - videos > 0 && `${item.links.length - videos} link`,
+  ].filter(Boolean).join(', ');
+}
+
+const eyeButton = (section, item) => hasMore(item) && h('button', {
+  class: 'nut mat', type: 'button', 'aria-label': `Xem toàn văn: ${item.title || section.title}`, title: 'Xem toàn văn',
+  onclick: () => openDetail(section, item),
+}, icon('mat'), h('span', {}, 'Xem'));
+
+function renderCard(section, item) {
+  return h('article', { class: 'the' },
+    item.images.length > 0 && pictureButton(item.images, 0, item.title),
+    h('div', { class: 'the-chu' },
+      item.when && h('p', { class: 'luc' }, item.when),
+      item.title && h('h3', {}, item.title),
+      item.caption && h('p', { class: 'chu-thich' }, item.caption),
+      hasMore(item) && h('div', { class: 'the-cuoi' }, eyeButton(section, item), h('span', { class: 'dem' }, countText(item)))));
+}
+
+function renderRow(section, item) {
+  const when = item.when && h('p', { class: 'luc' }, item.when);
+  const title = item.title && h('h3', {}, item.title);
+  return h('article', { class: 'dong' },
+    h('div', { class: 'dong-chu' },
+      section.layout === 'moc' ? [when, title] : [title, when],
+      item.caption && h('p', { class: 'chu-thich' }, item.caption)),
+    item.images.length > 0 && pictureButton(item.images, 0, item.title),
+    eyeButton(section, item));
+}
+
+function renderSection(section) {
+  const cards = section.layout === 'the';
+  const list = h('div', { class: cards ? `luoi ${section.items.length === 1 ? 'luoi-mot' : ''}` : `ds ${section.layout === 'moc' ? 'moc' : ''}` },
+    section.items.map((item) => (cards ? renderCard : renderRow)(section, item)));
+  return h('section', { class: 'muc', id: `muc-${section.id}`, 'aria-labelledby': `ten-${section.id}` },
+    h('div', { class: 'khung' },
+      h('div', { class: 'muc-dau' },
+        h('h2', { id: `ten-${section.id}` }, section.title),
+        h('button', { class: 'nut-pdf', type: 'button', 'aria-label': `Tải PDF mục ${section.title}`, onclick: () => pdfDialog(section.id) }, icon('tai'), 'PDF')),
+      list));
+}
+
+const pdfDialog = async (only) => (await import('./pdf.js')).openPdfDialog(data, only);
+
+function renderNav(sections) {
+  const goTo = (event, id) => {
+    event.preventDefault();
+    document.getElementById(id).scrollIntoView();
+    history.replaceState(history.state, '', `#${id}`);
+  };
+  return h('nav', { class: 'muc-luc', 'aria-label': 'Các mục' }, h('div', { class: 'khung' },
+    h('div', { class: 'muc-luc-ds' }, sections.map((s) => h('a', { href: `#muc-${s.id}`, onclick: (e) => goTo(e, `muc-${s.id}`) }, s.title)),
+      h('a', { href: '#lien-he', onclick: (e) => goTo(e, 'lien-he') }, 'Liên hệ')),
+    h('button', { class: 'nut', type: 'button', 'aria-label': 'Tải PDF', onclick: () => pdfDialog() }, icon('tai'), h('span', {}, 'Tải PDF'))));
+}
+
+/** Tô đậm mục đang đọc trên thanh mục lục và cuộn thanh ngang tới mục đó. */
+function followScroll() {
+  const strip = $('.muc-luc-ds');
+  const links = [...strip.querySelectorAll('a')];
+  const targets = links.map((a) => document.getElementById(a.hash.slice(1)));
+  let active = null;
+  let queued = false;
+  const update = () => {
+    queued = false;
+    const line = 120;
+    let current = null;
+    targets.forEach((el, i) => { if (el.getBoundingClientRect().top <= line) current = links[i]; });
+    if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) current = links.at(-1);
+    if (current === active) return;
+    active?.removeAttribute('aria-current');
+    active = current;
+    if (!active) { strip.scrollTo({ left: 0 }); return; }
+    active.setAttribute('aria-current', 'true');
+    strip.scrollTo({ left: active.offsetLeft - strip.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2, behavior: 'smooth' });
+  };
+  followScroll.stop?.();
+  const onScroll = () => { if (!queued) { queued = true; requestAnimationFrame(update); } };
+  window.addEventListener('scroll', onScroll, { passive: true });
+  followScroll.stop = () => window.removeEventListener('scroll', onScroll);
+  update();
+}
+
+function renderFooter({ profile }) {
+  const qr = h('div', { class: 'ma-qr' });
+  import('./ma-qr.js').then(({ qrElement }) => qr.append(qrElement(siteUrl), h('p', {}, 'Quét mã để mở portfolio này trên điện thoại.')));
+  return h('footer', { class: 'cuoi', id: 'lien-he' }, h('div', { class: 'khung' },
+    h('div', {},
+      h('h2', {}, 'Liên hệ'),
+      h('ul', {}, contactList(profile).map((c) => h('li', {}, linkTo(c.href, icon(c.icon), h('span', {}, c.text)))),
+        profile.place.trim() && h('li', {}, h('a', {}, icon('viTri'), profile.place)))),
+    qr));
+}
+
+// --- Khung toàn văn ---------------------------------------------------------------
+
+function renderVideo(link) {
+  const info = describeLink(link.url);
+  if (info.kind === 'media') return h('div', { class: 'phim' }, h('video', { src: info.url, controls: true, playsinline: true, preload: 'metadata' }));
+  const box = h('button', { class: 'phim', type: 'button', 'aria-label': `Mở ${link.label || 'video'}` },
+    h('span', { class: 'phim-nut' }, icon(info.drive ? 'mat' : 'phim'), link.label || (info.drive ? 'Xem tệp trên Drive' : 'Phát video')));
+  if (info.cover) box.style.backgroundImage = `url("${info.cover}")`;
+  box.addEventListener('click', () => {
+    const frame = h('div', { class: 'phim' }, h('iframe', { src: info.embed, title: link.label || 'Video', allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen', allowfullscreen: true }));
+    if (info.drive) frame.style.aspectRatio = '4 / 5';
+    box.replaceWith(frame);
+  });
+  return box;
+}
+
+const OPENABLE = /^(pdf|png|jpe?g|webp|gif|mp4|webm|txt|mp3)$/i;
+
+function renderFile(file) {
+  const open = OPENABLE.test(file.type);
+  return h('div', { class: 'kem-dong' }, icon('tep'),
+    h('span', {}, file.name, file.size > 0 && h('small', {}, formatSize(file.size))),
+    open && h('a', { class: 'nut nut-vien', href: fileUrl(file), target: '_blank', rel: 'noopener' }, 'Mở'),
+    h('a', { class: `nut ${open ? 'nut-tron-tai' : ''}`, href: fileUrl(file, { download: true }), 'aria-label': `Tải ${file.name}` }, icon('tai'), !open && 'Tải'));
+}
+
+function detailBody(item) {
+  const links = item.links.map((l) => ({ ...l, info: describeLink(l.url) }));
+  const embeds = links.filter((l) => ['video', 'media'].includes(l.info.kind));
+  const plain = links.filter((l) => !['video', 'media'].includes(l.info.kind));
+  return [
+    item.when && h('p', { class: 'luc' }, item.when),
+    item.caption && h('p', { class: 'dan' }, item.caption),
+    item.images.length > 0 && h('div', { class: 'bo-hinh' }, item.images.map((image, i) => h('figure', {},
+      pictureButton(item.images, i, item.title, { eager: i === 0, full: i === 0 }),
+      image.note && h('figcaption', {}, image.note)))),
+    embeds.map(renderVideo),
+    item.body.trim() && h('div', { class: 'van-ban' }, renderText(item.body)),
+    (item.files.length > 0 || plain.length > 0) && h('div', { class: 'kem' },
+      h('h3', {}, 'Đính kèm'),
+      item.files.map(renderFile),
+      plain.map((l) => {
+        const row = linkTo(l.info.url, icon('link'), h('span', {}, l.label || prettyUrl(l.info.url), l.label && h('small', {}, hostOf(l.info.url))), icon('ngoai'));
+        row.className = 'kem-dong';
+        return row;
+      })),
+  ];
+}
+
+function openDetail(section, first) {
+  const items = section.items.filter(hasMore);
+  const footer = h('div', { class: 'chuyen' });
+  const layer = sheet({
+    title: first.title || section.title, className: 'chi-tiet', hash: `xem-${first.id}`,
+    body: '', footer: items.length > 1 && footer,
+  });
+  const show = (item) => {
+    const index = items.indexOf(item);
+    $('.tam-dau h2', layer.dialog).textContent = item.title || section.title;
+    layer.body.replaceChildren(...detailBody(item).flat().filter(Boolean));
+    layer.body.scrollTop = 0;
+    history.replaceState(history.state, '', `#xem-${item.id}`);
+    const step = (to, name, label) => (items[to]
+      ? h('button', { class: 'nut nut-vien', type: 'button', 'aria-label': `${label}: ${items[to].title}`, onclick: () => show(items[to]) },
+        name === 'trai' && icon('trai'), h('span', {}, label), name === 'phai' && icon('phai'))
+      : h('span'));
+    footer.replaceChildren(step(index - 1, 'trai', 'Trước'), step(index + 1, 'phai', 'Sau'));
+  };
+  show(first);
+}
+
+function openFromAddress() {
+  const id = location.hash.slice(1);
+  if (id.startsWith('xem-')) {
+    for (const section of data.sections) {
+      const item = section.items.find((it) => `xem-${it.id}` === id);
+      if (!item) continue;
+      history.replaceState(null, '', location.pathname + location.search);
+      document.getElementById(`muc-${section.id}`).scrollIntoView({ behavior: 'instant' });
+      if (hasMore(item)) openDetail(section, item);
+      return;
+    }
+  } else if (id) document.getElementById(id)?.scrollIntoView({ behavior: 'instant' });
+}
+
+// --- Khởi động ---------------------------------------------------------------------
+
+function applyTheme({ bg, btn, btnText, text }) {
+  const { style } = document.documentElement;
+  style.setProperty('--nen', bg);
+  style.setProperty('--nut', btn);
+  style.setProperty('--chu-nut', btnText);
+  style.setProperty('--chu', text);
+  $('meta[name=theme-color]').content = bg;
+}
+
+function render(raw) {
+  data = publicCopy(normalize(raw));
+  applyTheme(data.theme);
+  const { name, headline } = data.profile;
+  if (name) document.title = [name, headline || 'Portfolio ngành In'].join(' | ');
+  page.replaceChildren(
+    h('div', { class: 'thang-mau', 'aria-hidden': 'true' }, ['#00aeef', '#ec008c', '#fff200', '#111111', '#7fd6f7', '#f57fc5', '#fff87f', '#8a8a8a', '#00aeef', '#ec008c', '#fff200', '#111111'].map((c) => h('i', { style: { background: c } }))),
+    renderHero(data),
+    renderNav(data.sections),
+    h('main', {}, data.sections.map(renderSection)),
+    renderFooter(data));
+  followScroll();
+}
+
+function showMessage(title, text, retry) {
+  page.replaceChildren(h('main', { class: 'trang-thai' }, h('h1', {}, title), h('p', {}, text),
+    retry && h('button', { class: 'nut', type: 'button', onclick: retry }, 'Thử lại')));
+}
+
+async function start() {
+  try {
+    const published = await loadPublished();
+    if (!published) return showMessage('Lương Hoàng Phúc', 'Portfolio ngành In đang được cập nhật. Mời quay lại sau.');
+    render(published);
+    openFromAddress();
+  } catch (error) {
+    console.error(error);
+    showMessage('Chưa mở được portfolio', 'Kiểm tra kết nối mạng rồi thử lại.', start);
+  }
+}
+
+if (PREVIEW) {
+  // Trang tạo gửi bản nháp sang để xem trước; bản nháp không được tải từ mạng về đây.
+  window.addEventListener('message', (event) => {
+    if (event.origin !== location.origin || event.source !== window.parent || event.data?.type !== 'xem-thu') return;
+    const y = window.scrollY;
+    if (event.data.data) render(event.data.data);
+    const target = event.data.toi !== undefined && document.getElementById(`muc-${event.data.toi}`);
+    if (target) target.scrollIntoView({ behavior: 'instant' });
+    else window.scrollTo({ top: event.data.toi === undefined ? y : 0, behavior: 'instant' });
+  });
+  window.parent.postMessage({ type: 'xem-thu-san-sang' }, location.origin);
+} else start();

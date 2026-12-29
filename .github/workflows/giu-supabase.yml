@@ -1,0 +1,32 @@
+name: Giữ Supabase luôn chạy
+
+# Gói miễn phí của Supabase tạm dừng dự án nếu cả tuần gần như không có ai mở trang.
+# Việc này đọc bản công khai vài lần mỗi ngày, giống một người xem.
+# Supabase không trả lời thì lượt chạy báo đỏ và GitHub gửi thư cho chủ kho.
+on:
+  schedule:
+    - cron: '17 1,13 * * *' # 8:17 và 20:17 giờ Việt Nam
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [cau-hinh.js, .github/workflows/giu-supabase.yml]
+
+permissions: {}
+
+jobs:
+  ghe-tham:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Đọc bản công khai
+        shell: bash
+        run: |
+          set -euo pipefail
+          cau_hinh="$(curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/cau-hinh.js")"
+          dia_chi="$(grep -oP "supabaseUrl:\s*'\K[^']+" <<<"$cau_hinh")"
+          khoa="$(grep -oP "supabaseKey:\s*'\K[^']+" <<<"$cau_hinh")"
+          for lan in 1 2 3 4 5; do
+            curl -fsS --retry 5 --retry-all-errors -H "apikey: $khoa" "$dia_chi/rest/v1/portfolio?select=id,updated_at"
+            echo
+            sleep 4
+          done
