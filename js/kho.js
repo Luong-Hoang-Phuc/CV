@@ -73,6 +73,7 @@ const MESSAGES = {
   invalid_credentials: 'Email hoặc mật khẩu chưa đúng.',
   email_not_confirmed: 'Email này chưa được xác nhận. Nhờ người quản lý mở Supabase, mục Users, xóa tài khoản này rồi đăng ký lại bằng link mời.',
   email_address_invalid: 'Email này không dùng được. Kiểm tra lại từng chữ.',
+  email_address_not_authorized: 'Supabase đang đòi xác nhận bằng thư mà thư không tới được email này. Nhắn người quản lý tắt “Confirm email” trong Supabase.',
   user_already_exists: EXISTS,
   email_exists: EXISTS,
   signup_disabled: 'Đang tắt đăng ký. Nhắn người gửi link mở lại giúp.',

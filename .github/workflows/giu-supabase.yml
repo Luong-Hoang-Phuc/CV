@@ -1,7 +1,7 @@
 name: Giữ Supabase luôn chạy
 
 # Gói miễn phí của Supabase tạm dừng dự án nếu cả tuần gần như không có ai mở trang.
-# Việc này đọc bản công khai vài lần mỗi ngày, giống một người xem.
+# Việc này mở bản công khai vài lần mỗi ngày, giống một người xem.
 # Supabase không trả lời thì lượt chạy báo đỏ và GitHub gửi thư cho chủ kho.
 on:
   schedule:
@@ -18,15 +18,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Đọc bản công khai
+      - name: Mở bản công khai
         shell: bash
         run: |
           set -euo pipefail
           cau_hinh="$(curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/cau-hinh.js")"
           dia_chi="$(grep -oP "supabaseUrl:\s*'\K[^']+" <<<"$cau_hinh")"
           khoa="$(grep -oP "supabaseKey:\s*'\K[^']+" <<<"$cau_hinh")"
+          mo() { curl -sS --retry 5 --retry-all-errors -o /dev/null -w '%{http_code}' -H "apikey: $khoa" "$dia_chi/rest/v1/$1"; }
           for lan in 1 2 3 4 5; do
-            curl -fsS --retry 5 --retry-all-errors -H "apikey: $khoa" "$dia_chi/rest/v1/portfolio?select=id,updated_at"
-            echo
+            ma="$(mo 'rpc/xem_trang?ten=')"
+            echo "Lần $lan: hàm xem_trang trả lời $ma"
+            # Chưa chạy bản cài đặt nhiều tài khoản thì trang nằm ở bảng cũ.
+            if [ "$ma" = 404 ]; then ma="$(mo 'portfolio?select=id')"; echo "Lần $lan: bảng portfolio trả lời $ma"; fi
+            [ "$ma" = 200 ]
             sleep 4
           done

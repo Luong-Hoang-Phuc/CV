@@ -14,7 +14,7 @@ const TYPES = '.svg,.ico,.png,.jpg,.jpeg,.webp,.gif,image/svg+xml,image/x-icon,i
 export function iconSlot(app, { ref, fallback = '', name, set, className = '' }) {
   const empty = !ref && !fallback;
   return h('button', {
-    class: `bt-nut ${empty ? 'bt-trong' : ''} ${className}`, type: 'button', title: empty ? 'Thêm icon' : 'Đổi icon', 'aria-label': `${empty ? 'Thêm' : 'Đổi'} icon của ${name}`,
+    class: `bt-nut ${empty ? 'bt-trong' : ''} ${className}`, type: 'button', title: empty ? 'Thêm icon' : 'Đổi icon', 'aria-label': `${empty ? 'Thêm icon cho' : 'Đổi icon của'} ${name}`,
     onclick: () => openIconSheet(app, { ref, fallback, set }),
   }, empty ? icon('cong') : mark(ref, fallback), !empty && h('span', { class: 'bt-but' }, icon('but')));
 }

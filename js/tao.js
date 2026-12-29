@@ -195,7 +195,7 @@ function statusText() {
   const { draft } = app;
   if (draft.status === 'loi') return `${draft.error?.code === 'mang' ? 'Mất mạng, chưa gửi được' : 'Chưa lưu được'}. Bấm để thử lại`;
   if (draft.status === 'dang-luu') return 'Đang lưu…';
-  if (draft.dirty) return 'Có thay đổi chưa lưu';
+  if (draft.dirty) return draft.savedAt ? 'Có thay đổi chưa lưu' : 'Chưa lưu lần nào';
   if (!draft.savedAt) return 'Đã lưu';
   const today = draft.savedAt.toDateString() === new Date().toDateString();
   return `Đã lưu lúc ${draft.savedAt.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}${today ? '' : ` ngày ${draft.savedAt.toLocaleDateString('vi-VN')}`}`;

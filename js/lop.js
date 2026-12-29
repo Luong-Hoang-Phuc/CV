@@ -3,7 +3,7 @@ import { h, icon, sheet, confirmBox, toast, formatSize, prettyUrl } from './chun
 import { button, iconButton, toggle, redraw } from './bieu-mau.js';
 import { dashboardUrl, pageUrl } from './kho.js';
 
-export const inviteUrl = (code) => new URL(`tao.html#lop=${code}`, location.href.split(/[?#]/)[0]).href;
+const inviteUrl = (code) => new URL(`tao.html#lop=${code}`, location.href.split(/[?#]/)[0]).href;
 
 export async function copyText(text, done = 'Đã chép.') {
   try { await navigator.clipboard.writeText(text); toast(done); } catch { toast('Trình duyệt không cho chép. Bôi đen rồi chép tay.', { tone: 'loi' }); }
