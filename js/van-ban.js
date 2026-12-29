@@ -2,16 +2,23 @@
 //   ## Tiêu đề nhỏ     - gạch đầu dòng     1. đánh số     **đậm**     *nghiêng*     [chữ](link)
 import { h, safeUrl, prettyUrl } from './chung.js';
 
-const INLINE = /\*\*(.+?)\*\*|(?<![\w*])\*(?!\s)([^*\n]+?)\*(?![\w*])|\[([^\]\n]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]}])|([^\s<>"'@:/]+@[^\s<>"'@]+\.[a-zA-Z]{2,})/gu;
+const INLINE = /\*\*(.+?)\*\*|\*(?!\s)([^*\n]+?)\*(?![\w*])|\[([^\]\n]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]}])|([^\s<>"'@:/]+@[^\s<>"'@]+\.[a-zA-Z]{2,})/gu;
 
 /** Tách một dòng thành các đoạn { text, bold, italic, href }. */
 export function parseInline(line, base = {}) {
   const runs = [];
   let last = 0;
+  let from = 0;
   const push = (text, extra) => { if (text) runs.push({ ...base, ...extra, text }); };
-  for (const m of line.matchAll(INLINE)) {
+  for (;;) {
+    INLINE.lastIndex = from;
+    const m = INLINE.exec(line);
+    if (!m) break;
+    // Dấu * dính sau chữ (ΔE*00, L*a*b*) không phải chữ nghiêng.
+    if (m[2] && /[\w*]/.test(line[m.index - 1] || '')) { from = m.index + 1; continue; }
     push(line.slice(last, m.index));
     last = m.index + m[0].length;
+    from = last;
     if (m[1]) runs.push(...parseInline(m[1], { ...base, bold: true }));
     else if (m[2]) runs.push(...parseInline(m[2], { ...base, italic: true }));
     else if (m[3]) {

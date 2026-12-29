@@ -2,7 +2,7 @@ Thư viện mã nguồn mở dùng trong trang, chép nguyên bản từ npm:
 
 - supabase.js: @supabase/supabase-js 2.121.0 (MIT)
 - pdfmake.min.js: pdfmake 0.3.16 (MIT)
-- pdf.min.js, pdf.worker.min.js: pdfjs-dist 4.10.38 (Apache-2.0)
+- pdf.min.js, pdf.worker.min.js: pdfjs-dist 4.10.38, bản legacy cho trình duyệt cũ (Apache-2.0)
 - mammoth.min.js: mammoth 1.13.1 (BSD-2-Clause)
 - qrcode.js: qrcode-generator 2.0.4 (MIT)
 
