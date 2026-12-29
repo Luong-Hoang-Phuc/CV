@@ -1,12 +1,14 @@
-// Soạn một mục: danh sách nội dung, thêm từ hình, tệp, link, chữ, và khung sửa từng nội dung.
+// Soạn một mục: danh sách nội dung, thêm từ hình, tệp, link, chữ, và màn hình sửa từng nội dung.
 import { h, icon, uid, sheet, closeLayer, toast, safeUrl, formatSize, hostOf } from './chung.js';
-import { field, toggle, iconButton, button, pickFiles, redraw, sortable, reorder, move, richArea, whenNotTyping } from './bieu-mau.js';
-import { LAYOUTS, guideOf, newItem, newLink, carStatus, sortedByTime, hasReminder, itemHasContent } from './du-lieu.js';
-import { renderText, htmlToText } from './van-ban.js';
+import { field, selectField, toggle, iconButton, button, pickFiles, sortable, reorder, move, richArea } from './bieu-mau.js';
+import { LAYOUTS, LEVELS, usesLevels, levelOf, guideOf, newItem, newLink, sortedByTime, hasReminder } from './du-lieu.js';
+import { htmlToText } from './van-ban.js';
 import { fileUrl } from './kho.js';
 import { describeLink } from './lien-ket.js';
-import { isImage, isPdf, canReadText, baseName, storeImage, storeFile, pdfToImages, readText } from './nap.js';
+import { IMAGE_TYPES, isImage, isPdf, canReadText, baseName, storeImage, storeFile, pdfToImages, readText } from './nap.js';
 import { openZoom } from './phong-to.js';
+import { mark } from './bieu-tuong.js';
+import { titleWithIcon } from './chon-bieu-tuong.js';
 
 const PDF_PAGES = 20;
 
@@ -132,7 +134,7 @@ export async function addFiles(app, { sectionId, itemId }, files) {
     if (isPdf(file.name) && (use.cover || use.pages)) pagesInto(app, target, file.name, blob, 1, use.pages ? PDF_PAGES : 1);
     if (use.text && canReadText(file.name)) readInto(app, target, file.name, blob);
   }
-  if (!itemId) openItem(app, target);
+  if (!itemId) app.openItem(target);
 }
 
 function putLinks(item, links) {
@@ -150,7 +152,7 @@ export function addLinks(app, { sectionId, itemId }, links) {
   const item = newItem({ title: links[0].label });
   putLinks(item, links);
   editSection(app, sectionId, 'Thêm link', (section) => section.items.push(item));
-  openItem(app, item.id);
+  app.openItem(item.id);
 }
 
 /** Tách chữ dán vào thành các link, mỗi dòng một link; dòng dạng "Tên: https://..." thì lấy cả tên. */
@@ -205,7 +207,7 @@ export function addText(app, { sectionId, itemId }, text) {
   const [first, ...rest] = clean.split('\n');
   const title = first.replace(/^#{1,4}\s+|^[-•]\s+/, '').replace(/\*\*/g, '').trim();
   const short = title.length <= 120;
-  openItem(app, createItem(app, sectionId, { title: short ? title : '', body: (short ? rest.join('\n') : clean).trim() }));
+  app.openItem(createItem(app, sectionId, { title: short ? title : '', body: (short ? rest.join('\n') : clean).trim() }));
 }
 
 function askText() {
@@ -239,6 +241,7 @@ export function pasteRich(area) {
 
 const thumbOf = (item) => {
   const image = item.images[0];
+  if (item.icon) return h('span', { class: 'hang-hinh hang-khong' }, mark(item.icon));
   if (image) return h('img', { class: 'hang-hinh', src: fileUrl(image, { thumb: true }), alt: '', decoding: 'sync' });
   const kind = item.files.length ? 'tep' : item.links.length ? 'link' : 'chu';
   return h('span', { class: 'hang-hinh hang-khong' }, icon(kind));
@@ -258,7 +261,7 @@ function itemRow(app, item) {
   });
   return h('article', { class: `hang ${item.on ? '' : 'hang-an'}`, dataset: { id: item.id } },
     grip,
-    h('button', { class: 'hang-mo', type: 'button', onclick: () => openItem(app, item.id) },
+    h('button', { class: 'hang-mo', type: 'button', onclick: () => app.openItem(item.id) },
       thumbOf(item),
       h('span', { class: 'hang-chu' },
         h('b', {}, item.title || 'Chưa có tiêu đề'),
@@ -289,8 +292,8 @@ export function sectionPane(app, sectionId) {
 
   const shift = (step) => { app.draft.change('Đổi thứ tự mục', (d) => move(d.sections, d.sections.findIndex((s) => s.id === sectionId), step)); app.drawPane(); };
   const remove = () => {
-    app.goHome();
     app.draft.change(`Xóa mục ${section.title}`, (d) => { d.sections = d.sections.filter((s) => s.id !== sectionId); });
+    app.up();
     toast(`Đã xóa mục “${section.title}”.`, { action: 'Hoàn tác', onAction: () => app.undo() });
   };
 
@@ -301,7 +304,7 @@ export function sectionPane(app, sectionId) {
   });
 
   const adders = [
-    ['hinh', 'Hình', async () => addFiles(app, place, await pickFiles({ accept: 'image/*', multiple: true }))],
+    ['hinh', 'Hình', async () => addFiles(app, place, await pickFiles({ accept: IMAGE_TYPES, multiple: true }))],
     ['tep', 'Tệp', async () => addFiles(app, place, await pickFiles({ multiple: true }))],
     ['link', 'Link', async () => addLinks(app, place, await askLinks() || [])],
     ['chu', 'Chữ', async () => addText(app, place, await askText())],
@@ -309,7 +312,9 @@ export function sectionPane(app, sectionId) {
 
   return [
     h('header', { class: 'o-dau' },
-      field({ label: 'Tên mục', value: section.title, key: 'ten-muc', className: 'o-lon', onInput: (v) => editSection(app, sectionId, 'Sửa tên mục', (s) => { s.title = v; }, { key: `ten-${sectionId}` }) }),
+      titleWithIcon(app,
+        { ref: section.icon, fallback: guide.icon, name: `mục ${section.title}`, set: (icon, label) => { editSection(app, sectionId, label, (s) => { s.icon = icon; }); app.drawPane(); } },
+        field({ label: 'Tên mục', value: section.title, key: 'ten-muc', className: 'o-lon', onInput: (v) => editSection(app, sectionId, 'Sửa tên mục', (s) => { s.title = v; }, { key: `ten-${sectionId}` }) })),
       h('p', { class: 'goi-y' }, guide.hint)),
     h('div', { class: 'tuy-chon' },
       toggle({ label: 'Hiện trên trang xem', checked: section.on, onChange: (on) => { editSection(app, sectionId, on ? 'Hiện mục' : 'Ẩn mục', (s) => { s.on = on; }); app.drawPane(); } }),
@@ -324,7 +329,7 @@ export function sectionPane(app, sectionId) {
     inOrder && h('p', { class: 'loi-nhan' }, 'Các mốc chưa theo thứ tự thời gian.',
       button('Xếp lại', () => { editSection(app, sectionId, 'Xếp theo thời gian', (s) => reorder(s.items, inOrder.map((it) => it.id))); app.drawPane(); }, { className: 'nut-vien nut-nho' })),
     section.items.length ? list : h('p', { class: 'trong' }, 'Chưa có nội dung. Mục trống không hiện ở trang xem.'),
-    button(`Thêm ${guide.add} trống`, () => openItem(app, createItem(app, sectionId, {})), { name: 'cong', className: 'nut-vien nut-them' }),
+    button(`Thêm ${guide.add} trống`, () => app.openItem(createItem(app, sectionId, {})), { name: 'cong', className: 'nut-vien nut-them' }),
     h('div', { class: 'quan-ly' },
       button('Lên', () => shift(-1), { name: 'len', className: 'nut-phu', disabled: index === 0 }),
       button('Xuống', () => shift(1), { name: 'xuong', className: 'nut-phu', disabled: index === data.sections.length - 1 }),
@@ -332,7 +337,7 @@ export function sectionPane(app, sectionId) {
   ];
 }
 
-// --- Khung sửa một nội dung --------------------------------------------------------------
+// --- Màn hình sửa một nội dung --------------------------------------------------------------
 
 const block = (title, actions, ...content) => h('section', { class: 'khoi' },
   h('div', { class: 'khoi-dau' }, h('h3', {}, title), actions), content);
@@ -357,11 +362,11 @@ function pictureTile(app, itemId, image, index, images) {
     h('input', { class: 'o', type: 'text', value: image.note, placeholder: 'Ghi chú hình', 'aria-label': 'Ghi chú hình', lang: 'vi', dataset: { khoa: `ghi-${image.id}` },
       oninput: (e) => change('Sửa ghi chú hình', (it) => { const img = it.images.find((x) => x.id === image.id); if (img) img.note = e.target.value.normalize('NFC'); }, { key: `ghi-${image.id}` }) }),
     h('div', { class: 'hinh-nut' },
-      iconButton('trai', 'Đưa lên trước', () => { change('Đổi thứ tự hình', (it) => move(it.images, index, -1)); app.drawItem(); }, { disabled: index === 0 }),
-      iconButton('phai', 'Đưa ra sau', () => { change('Đổi thứ tự hình', (it) => move(it.images, index, 1)); app.drawItem(); }, { disabled: index === images.length - 1 }),
+      iconButton('trai', 'Đưa lên trước', () => { change('Đổi thứ tự hình', (it) => move(it.images, index, -1)); app.drawPane(); }, { disabled: index === 0 }),
+      iconButton('phai', 'Đưa ra sau', () => { change('Đổi thứ tự hình', (it) => move(it.images, index, 1)); app.drawPane(); }, { disabled: index === images.length - 1 }),
       iconButton('xoa', 'Bỏ hình này', () => {
         change('Bỏ hình', (it) => { it.images.splice(index, 1); });
-        app.drawItem();
+        app.drawPane();
         toast('Đã bỏ hình.', { action: 'Hoàn tác', onAction: () => app.undo() });
       })));
 }
@@ -382,7 +387,7 @@ function linkRow(app, itemId, link) {
       h('input', { class: 'o', type: 'url', inputmode: 'url', value: link.url, placeholder: 'https://', 'aria-label': 'Địa chỉ link', autocomplete: 'off', dataset: { khoa: `url-${link.id}` }, oninput: (e) => { change('url', e.target.value); describe(e.target.value); } }),
       h('input', { class: 'o', type: 'text', value: link.label, placeholder: 'Tên link', 'aria-label': 'Tên link', lang: 'vi', dataset: { khoa: `nhan-${link.id}` }, oninput: (e) => change('label', e.target.value.normalize('NFC')) }),
       note),
-    iconButton('xoa', 'Bỏ link này', () => { editItem(app, itemId, 'Bỏ link', (it) => { it.links = it.links.filter((l) => l.id !== link.id); }); app.drawItem(); }));
+    iconButton('xoa', 'Bỏ link này', () => { editItem(app, itemId, 'Bỏ link', (it) => { it.links = it.links.filter((l) => l.id !== link.id); }); app.drawPane(); }));
 }
 
 function fileRow(app, itemId, file) {
@@ -401,126 +406,82 @@ function fileRow(app, itemId, file) {
         file.type === 'pdf' && h('button', { type: 'button', onclick: () => pagesInto(app, itemId, file.name, blob, 1, PDF_PAGES) }, 'Lấy trang thành hình'))),
     iconButton('xoa', 'Bỏ tệp này', () => {
       editItem(app, itemId, 'Bỏ tệp', (it) => { it.files = it.files.filter((f) => f.id !== file.id); });
-      app.drawItem();
+      app.drawPane();
       toast('Đã bỏ tệp.', { action: 'Hoàn tác', onAction: () => app.undo() });
     }));
 }
 
-/** Ba phần Context, Action, Result đã đủ chưa, cập nhật ngay khi gõ. */
-function carNote() {
-  const box = h('p', { class: 'car', 'aria-live': 'polite' });
-  box.update = (item) => {
-    const { missing, measured } = carStatus(item);
-    const mark = (name, ok) => h('span', { class: ok ? 'du' : '' }, icon(ok ? 'dung' : 'dong'), name);
-    box.replaceChildren('CAR:', ...['Bối cảnh', 'Hành động', 'Kết quả'].map((name) => mark(name, !missing.includes(name))), mark('Có số liệu', measured));
-  };
-  return box;
+/** Chọn một trong năm mức. Chữ tự gõ từ trước vẫn giữ được như một lựa chọn riêng. */
+function levelField(item, change) {
+  const custom = item.when.trim() && !levelOf(item.when);
+  return selectField({
+    label: 'Mức độ thành thạo', value: levelOf(item.when) ? LEVELS[levelOf(item.when) - 1][0] : item.when, key: 'muc-do',
+    options: [['', 'Chưa chọn'], ...LEVELS.map(([name, note]) => [name, `${name}: ${note}`]), ...(custom ? [[item.when, item.when]] : [])],
+    onInput: change,
+  });
 }
 
-export function openItem(app, itemId) {
-  let previewing = false;
-  let sectionId = findItem(app.draft.data, itemId)?.section.id;
-  if (!sectionId) return;
+/** Toàn bộ ô sửa của một nội dung. Phần `the` hiện ngay trên thẻ, phần `toan-van` hiện khi người xem bấm con mắt. */
+export function itemPane(app, itemId) {
+  const { item, section } = findItem(app.draft.data, itemId);
+  const guide = guideOf(section.id);
+  const jobs = app.uploads.of(itemId);
   const change = (label, fn, options) => editItem(app, itemId, label, fn, options);
+  const setWhen = (v) => change(`Sửa ${guide.when[0].toLowerCase()}`, (it) => { it.when = v; }, { key: `when-${itemId}` });
 
-  const undo = iconButton('hoanTac', 'Hoàn tác', () => app.undo());
-  const redo = iconButton('lamLai', 'Làm lại', () => app.redo());
-  const body = h('div', { class: 'soan' });
+  const area = richArea({
+    value: item.body, key: 'toan-van', placeholder: 'Người xem bấm con mắt để đọc phần này.',
+    onInput: (v) => change('Sửa toàn văn', (it) => { it.body = v; }, { key: `body-${itemId}` }),
+    onLink: async (label) => (await askLinks({ title: 'Gắn link vào chữ', label, single: true }))?.[0],
+    tools: guide.frame && h('button', { type: 'button', class: 'cc', onclick: () => area.insert(guide.frame[1]) }, guide.frame[0]),
+  });
+  pasteRich(area.control);
 
-  const draw = () => {
-    const found = findItem(app.draft.data, itemId);
-    if (!found) { closeLayer(layer); return; }
-    const { item, section } = found;
-    sectionId = section.id;
-    const guide = guideOf(section.id);
-    const jobs = app.uploads.of(itemId);
-    const car = section.id === 'du-an' && carNote();
-    car?.update?.(item);
-    const refreshCar = () => car?.update?.(findItem(app.draft.data, itemId).item);
-
-    const area = richArea({
-      value: item.body, key: 'toan-van',
-      placeholder: 'Người xem bấm con mắt để đọc phần này.',
-      onInput: (v) => { change('Sửa toàn văn', (it) => { it.body = v; }, { key: `body-${itemId}` }); refreshCar(); },
-      onLink: async (label) => (await askLinks({ title: 'Gắn link vào chữ', label, single: true }))?.[0],
-      tools: guide.frame && h('button', { type: 'button', class: 'cc', onclick: () => area.insert(guide.frame[1]) }, guide.frame[0]),
-    });
-    pasteRich(area.control);
-
-    redraw(layer.body, () => body.replaceChildren(...[
-      block('Hình', button('Thêm hình', async () => addFiles(app, { itemId }, await pickFiles({ accept: 'image/*', multiple: true })), { name: 'hinh', className: 'nut-vien nut-nho' }),
-        (item.images.length > 0) ? h('div', { class: 'hinh-luoi' }, item.images.map((image, i) => pictureTile(app, itemId, image, i, item.images)))
-          : !jobs.some((j) => j.kind === 'hinh') && h('p', { class: 'trong' }, 'Hình đầu tiên là hình bìa, hiện trên thẻ.'),
-        jobs.filter((j) => j.kind === 'hinh').map((job) => jobRow(app, job))),
-      h('div', { class: 'khoi khoi-o' },
-        field({ label: 'Tiêu đề', value: item.title, key: 'tieu-de', placeholder: guide.name, onInput: (v) => change('Sửa tiêu đề', (it) => { it.title = v; }, { key: `title-${itemId}` }) }),
-        field({ label: guide.when[0], value: item.when, key: 'luc', placeholder: guide.when[1], onInput: (v) => change(`Sửa ${guide.when[0].toLowerCase()}`, (it) => { it.when = v; }, { key: `when-${itemId}` }) }),
-        field({ label: 'Chú thích', value: item.caption, key: 'chu-thich', rows: 2, max: 180, placeholder: guide.caption, onInput: (v) => { change('Sửa chú thích', (it) => { it.caption = v; }, { key: `caption-${itemId}` }); refreshCar(); } })),
-      block('Toàn văn', [
-        button('Lấy chữ từ tệp', async () => {
-          const [file] = await pickFiles({ accept: '.docx,.pdf,.txt,.md' });
-          if (file) readInto(app, itemId, file.name, async () => file);
-        }, { name: 'tep', className: 'nut-vien nut-nho' }),
-        item.body.trim() && button(previewing ? 'Soạn tiếp' : 'Xem trước', () => { previewing = !previewing; draw(); }, { className: 'nut-vien nut-nho' }),
-      ],
-      previewing && item.body.trim() ? h('div', { class: 'van-ban xem-truoc' }, renderText(item.body)) : area,
+  return [
+    h('header', { class: 've-muc chi-may-tinh' }, button(section.title || 'Mục chưa đặt tên', () => app.up(), { name: 'trai', className: 'nut-phu' })),
+    h('section', { class: 'phan', dataset: { xem: 'the' } },
+      titleWithIcon(app,
+        { ref: item.icon, name: item.title || guide.add, set: (icon, label) => { change(label, (it) => { it.icon = icon; }); app.drawPane(); } },
+        field({ label: 'Tiêu đề', value: item.title, key: 'tieu-de', placeholder: guide.name, onInput: (v) => change('Sửa tiêu đề', (it) => { it.title = v; }, { key: `title-${itemId}` }) })),
+      usesLevels(section) ? levelField(item, setWhen) : field({ label: guide.when[0], value: item.when, key: 'luc', placeholder: guide.when[1], onInput: setWhen }),
+      field({ label: 'Chú thích', value: item.caption, key: 'chu-thich', rows: 2, max: 180, placeholder: guide.caption, onInput: (v) => change('Sửa chú thích', (it) => { it.caption = v; }, { key: `caption-${itemId}` }) }),
+      block('Hình', button('Thêm hình', async () => addFiles(app, { itemId }, await pickFiles({ accept: IMAGE_TYPES, multiple: true })), { name: 'hinh', className: 'nut-vien nut-nho' }),
+        item.images.length > 0 ? h('div', { class: 'hinh-luoi' }, item.images.map((image, i) => pictureTile(app, itemId, image, i, item.images)))
+          : !jobs.some((j) => j.kind === 'hinh') && h('p', { class: 'trong' }, 'Hình đầu tiên là hình bìa, hiện trên thẻ. Các hình sau nằm sau con mắt.'),
+        jobs.filter((j) => j.kind === 'hinh').map((job) => jobRow(app, job)))),
+    h('section', { class: 'phan phan-sau', dataset: { xem: 'toan-van' } },
+      h('h2', { class: 'phan-ten' }, icon('mat'), 'Hiện khi người xem bấm con mắt'),
+      block('Toàn văn', button('Lấy chữ từ tệp', async () => {
+        const [file] = await pickFiles({ accept: '.docx,.pdf,.txt,.md' });
+        if (file) readInto(app, itemId, file.name, async () => file);
+      }, { name: 'tep', className: 'nut-vien nut-nho' }),
+      area,
       jobs.filter((j) => j.kind === 'chu').map((job) => jobRow(app, job)),
-      car,
       hasUnfinished(item) && h('p', { class: 'o-goi-y' }, 'Dòng có [Điền …] là lời nhắc cho bạn, không hiện ở trang xem.')),
-      block('Link', button('Thêm link', async () => { addLinks(app, { itemId }, await askLinks() || []); draw(); }, { name: 'link', className: 'nut-vien nut-nho' }),
+      block('Link', button('Thêm link', async () => { addLinks(app, { itemId }, await askLinks() || []); app.drawPane(); }, { name: 'link', className: 'nut-vien nut-nho' }),
         item.links.map((link) => linkRow(app, itemId, link)),
         !item.links.length && h('p', { class: 'trong' }, 'Link YouTube, Vimeo, Google Drive xem được ngay trên trang.')),
       block('Tệp tải về', button('Thêm tệp', async () => addFiles(app, { itemId }, await pickFiles({ multiple: true })), { name: 'tep', className: 'nut-vien nut-nho' }),
         item.files.map((file) => fileRow(app, itemId, file)),
         jobs.filter((j) => j.kind === 'tep').map((job) => jobRow(app, job)),
-        !item.files.length && !jobs.some((j) => j.kind === 'tep') && h('p', { class: 'trong' }, 'PDF, Word, Excel, tối đa 50 MB mỗi tệp.')),
-      h('div', { class: 'khoi khoi-cuoi' },
-        toggle({ label: 'Hiện trên trang xem', checked: item.on, onChange: (on) => change(on ? 'Hiện nội dung' : 'Ẩn nội dung', (it) => { it.on = on; }) }),
-        h('label', { class: 'chuyen-muc' }, h('span', {}, 'Nằm trong mục'),
-          h('select', { class: 'o', value: section.id, onchange: (e) => {
-            const to = e.target.value;
-            app.draft.change('Chuyển sang mục khác', (data) => {
-              const from = findItem(data, itemId);
-              from.section.items.splice(from.index, 1);
-              findSection(data, to).items.push(from.item);
-            });
-            draw();
-          } }, app.draft.data.sections.map((s) => h('option', { value: s.id }, s.title || 'Mục chưa đặt tên')))),
-        button('Xóa nội dung này', () => {
-          app.draft.change(`Xóa “${item.title || 'nội dung'}”`, (data) => { const f = findItem(data, itemId); f.section.items.splice(f.index, 1); });
-          closeLayer(layer).then(() => toast('Đã xóa.', { action: 'Hoàn tác', onAction: () => app.undo() }));
-        }, { name: 'xoa', className: 'nut-phu nut-xoa' })),
-    ].filter(Boolean)));
-    undo.disabled = !app.draft.undoSteps.length;
-    redo.disabled = !app.draft.redoSteps.length;
-  };
-
-  const stops = [];
-  const layer = sheet({
-    title: `Sửa ${guideOf(sectionId).add}`, className: 'soan-tam', body,
-    footer: [app.statusLine(), button('Xong', () => closeLayer(layer))],
-    onClose: () => {
-      stops.forEach((stop) => stop());
-      app.openItemId = null;
-      app.drawItem = () => {};
-      const left = findItem(app.draft.data, itemId);
-      if (left && !itemHasContent(left.item) && !left.item.when.trim() && !app.uploads.of(itemId).length) {
-        app.draft.change('Bỏ nội dung trống', (data) => { const f = findItem(data, itemId); f.section.items.splice(f.index, 1); });
-        app.draft.dropCancelled();
-      }
-      app.drawPane();
-    },
-  });
-  layer.dialog.querySelector('.tam-dau .nut-tron').before(undo, redo);
-  app.openItemId = itemId;
-  app.drawItem = draw;
-  stops.push(app.draft.subscribe((event) => {
-    undo.disabled = !app.draft.undoSteps.length;
-    redo.disabled = !app.draft.redoSteps.length;
-    if (event.type === 'thay') draw();
-  }));
-  stops.push(app.uploads.subscribe((target) => {
-    if (target === itemId) whenNotTyping(app.drawItem);
-  }));
-  draw();
+        !item.files.length && !jobs.some((j) => j.kind === 'tep') && h('p', { class: 'trong' }, 'PDF, Word, Excel, tối đa 50 MB mỗi tệp.'))),
+    h('div', { class: 'khoi-cuoi' },
+      toggle({ label: 'Hiện trên trang xem', checked: item.on, onChange: (on) => change(on ? 'Hiện nội dung' : 'Ẩn nội dung', (it) => { it.on = on; }) }),
+      h('label', { class: 'chuyen-muc' }, h('span', {}, 'Nằm trong mục'),
+        h('select', { class: 'o', value: section.id, onchange: (e) => {
+          const to = e.target.value;
+          app.draft.change('Chuyển sang mục khác', (data) => {
+            const from = findItem(data, itemId);
+            from.section.items.splice(from.index, 1);
+            findSection(data, to).items.push(from.item);
+          });
+          app.moved(to, itemId);
+        } }, app.draft.data.sections.map((s) => h('option', { value: s.id }, s.title || 'Mục chưa đặt tên')))),
+      button('Xóa nội dung này', () => {
+        app.draft.change(`Xóa “${item.title || 'nội dung'}”`, (data) => { const f = findItem(data, itemId); f.section.items.splice(f.index, 1); });
+        app.up();
+        toast('Đã xóa.', { action: 'Hoàn tác', onAction: () => app.undo() });
+      }, { name: 'xoa', className: 'nut-phu nut-xoa' })),
+    button(`Thêm ${guide.add} nữa`, () => app.openItem(createItem(app, section.id, {})), { name: 'cong', className: 'nut-vien nut-them' }),
+  ];
 }

@@ -21,6 +21,11 @@ export class Uploads {
 
   get busy() { return this.jobs.some((job) => !job.error); }
 
+  /** Đợi mọi tệp đang tải xong; tệp hỏng thì không đợi. */
+  async finish() {
+    while (this.busy) await new Promise((resolve) => { const stop = this.subscribe(() => { stop(); resolve(); }); });
+  }
+
   /**
    * @param {{ target: string, name: string, preview?: string, run: (onProgress: (n: number) => void) => Promise<any>, done: (result: any) => void }} job
    * `target` là id của nội dung (hoặc "anh", "cv") nhận tệp này.

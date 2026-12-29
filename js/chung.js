@@ -67,13 +67,42 @@ const ICONS = {
   mau: '<path d="M12 3s6.500 7 6.500 11.500a6.500 6.500 0 0 1-13 0C5.500 10 12 3 12 3Z"/>',
   chiaSe: '<path d="M12 15V4M8 7.500L12 3.500l4 4M6 11H4.500v9.500h15V11H18"/>',
   thucDon: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  but: '<path d="M4 20l1-4.500L16 4.500l3.500 3.500L8.500 19zM13.500 7l3.500 3.500"/>',
+  luu: '<path d="M4 4h12.500L20 7.500V20H4zM8 4v5h7V4M7.500 20v-6.500h9V20"/>',
+  dienThoai: '<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/>',
+  manHinh: '<path d="M4 5h16v11H4zM2 19.500h20"/>',
+  noRong: '<path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/>',
+  lop: '<circle cx="9" cy="8.500" r="3.200"/><path d="M2.800 19.500c.500-3.700 2.900-5.500 6.200-5.500s5.700 1.800 6.200 5.500M15.500 5.600a3.200 3.200 0 0 1 0 5.900M17.500 14.300c2.200.700 3.400 2.500 3.700 5.200"/>',
+  khoa: '<path d="M5 10.500h14V20H5zM8 10.500V8a4 4 0 0 1 8 0v2.500M12 14.500v2"/>',
+  chiaKhoa: '<circle cx="8" cy="15.500" r="4.300"/><path d="M11.200 12.300L19.500 4M16 7.500l3 3"/>',
+  // Biểu tượng của các mục, đổi được ở trang tạo
+  nguoi: '<circle cx="12" cy="8.500" r="3.800"/><path d="M4.500 20.500c.700-4.300 3.700-6.500 7.500-6.500s6.800 2.200 7.500 6.500"/>',
+  doan: '<path d="M4 6h16M4 10.500h16M4 15h16M4 19.500h9"/>',
+  kyNang: '<path d="M3.500 7h9M18.500 7h2M3.500 17h2M11.500 17h9"/><circle cx="15.500" cy="7" r="2.800"/><circle cx="8.500" cy="17" r="2.800"/>',
+  huyChuong: '<circle cx="12" cy="9" r="5.500"/><path d="M8.300 13.300L7 21l5-2.600L17 21l-1.300-7.700"/>',
+  nhaMay: '<path d="M3 20.500V10l6 4v-4l6 4V3.500h5.500v17zM7.500 17h.010M12 17h.010M16.500 17h.010"/>',
+  hop: '<path d="M12 3l8 4.400v9.200L12 21l-8-4.400V7.400zM4 7.400l8 4.600 8-4.600M12 12v9"/>',
+  lich: '<path d="M4 5.500h16v15H4zM4 10h16M8.500 3v4.500M15.500 3v4.500"/>',
+  bieuDo: '<path d="M3.500 20.500h17M7 20v-6M12 20V9M17 20V4.500"/>',
+  loiNoi: '<path d="M4 4.500h16v12h-8L7 20.500v-4H4zM8 8.500h8M8 12.500h5"/>',
+  thuMuc: '<path d="M3 5h6.500l2 2.500H21v12H3z"/>',
+  giay: '<path d="M5 3.500h14v17H5zM9 8h6M9 12h6M9 16h4"/>',
+  mayIn: '<path d="M7 8V3.500h10V8M7 17H3.500V8h17v9H17M7 13.500h10v7H7z"/>',
+  thuoc: '<path d="M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l2 2M13 6l2 2"/>',
+  mayTinh: '<path d="M3 4.500h18v12H3zM8.500 20.500h7M12 16.500v4"/>',
+  totNghiep: '<path d="M12 4.500L2 9l10 4.500L22 9zM6 11v5.500c3 2.600 9 2.600 12 0V11"/>',
+  diaCau: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3.300 3.300 3.300 14.700 0 18M12 3c-3.300 3.300-3.300 14.700 0 18"/>',
+  maVach: '<path d="M4 5v14M7.500 5v14M10.500 5v14M13.500 5v14M17 5v14M20 5v14"/>',
+  sao: '<path d="M12 3.500l2.600 5.400 5.900.800-4.300 4.100 1.100 5.900L12 16.900l-5.300 2.800 1.100-5.900-4.300-4.100 5.900-.800z"/>',
 };
+
+export const iconPaths = (name) => ICONS[name] || '';
 
 const iconCache = new Map();
 export function icon(name) {
   if (!iconCache.has(name)) {
     const template = document.createElement('template');
-    template.innerHTML = `<svg class="bt" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICONS[name]}</svg>`;
+    template.innerHTML = `<svg class="bt" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICONS[name] || ''}</svg>`;
     iconCache.set(name, template.content.firstChild);
   }
   return iconCache.get(name).cloneNode(true);
@@ -130,34 +159,37 @@ export const topLayer = () => layers[layers.length - 1];
 /** Khóa cuộn phần nền khi có khung nổi; bù bề rộng thanh cuộn để trang không nhảy ngang. */
 function syncScrollLock() {
   const root = document.documentElement;
-  const lock = layers.some((l) => l.dialog);
+  const lock = layers.length > 0;
   if (lock === root.classList.contains('khoa-cuon')) return;
   if (lock) root.style.setProperty('--thanh-cuon', `${window.innerWidth - root.clientWidth}px`);
   root.classList.toggle('khoa-cuon', lock);
 }
 
-/** Mở một lớp. `dialog` có thể bỏ trống khi lớp chỉ là một màn hình con của trang. */
-export function openLayer({ dialog = null, hash = '', onClose } = {}) {
-  const layer = { id: uid(), dialog, onClose, waiting: [] };
+/**
+ * Mở một lớp. `quiet`: hiện ra mà không giành con trỏ, dùng khi trang tạo mở hộ trong khung xem kế bên.
+ * `onBack`: trả về true khi nút Back còn thứ khác để đóng trước, lúc đó lớp này ở lại.
+ */
+export function openLayer({ dialog, hash = '', quiet = false, onClose, onBack }) {
+  const layer = { id: uid(), dialog, onClose, onBack, waiting: [] };
   layers.push(layer);
-  if (!framed) history.pushState({ lop: layers.map((l) => l.id) }, '', hash ? `#${hash}` : location.pathname + location.search);
-  if (dialog) {
-    if (!dialog.isConnected) document.body.append(dialog);
-    dialog.showModal();
-    dialog.addEventListener('cancel', (event) => {
-      event.preventDefault();
-      closeLayer(layer);
-    });
-    dialog.addEventListener('close', () => {
-      if (layers.includes(layer)) closeLayer(layer);
-    });
-    // Chỉ đóng khi cả nhấn lẫn thả đều ở ngoài khung: bôi đen chữ rồi thả tay ra ngoài thì không đóng.
-    let outside = false;
-    dialog.addEventListener('pointerdown', (event) => { outside = event.target === dialog; });
-    dialog.addEventListener('click', (event) => {
-      if (event.target === dialog && outside) closeLayer(layer);
-    });
-  }
+  if (!framed) history.pushState({ lop: layers.map((l) => l.id) }, '', hash ? `#${hash}` : undefined);
+  if (!dialog.isConnected) document.body.append(dialog);
+  if (quiet) dialog.setAttribute('open', '');
+  else dialog.showModal();
+  dialog.classList.toggle('tam-im', quiet);
+  dialog.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    closeLayer(layer);
+  });
+  dialog.addEventListener('close', () => {
+    if (layers.includes(layer)) closeLayer(layer);
+  });
+  // Chỉ đóng khi cả nhấn lẫn thả đều ở ngoài khung: bôi đen chữ rồi thả tay ra ngoài thì không đóng.
+  let outside = false;
+  dialog.addEventListener('pointerdown', (event) => { outside = event.target === dialog; });
+  dialog.addEventListener('click', (event) => {
+    if (event.target === dialog && outside) closeLayer(layer);
+  });
   syncScrollLock();
   return layer;
 }
@@ -178,10 +210,8 @@ export function closeLayer(layer = topLayer()) {
 
 function dismiss(layer) {
   layers.splice(layers.indexOf(layer), 1);
-  if (layer.dialog) {
-    if (layer.dialog.open) layer.dialog.close();
-    layer.dialog.remove();
-  }
+  if (layer.dialog.open) layer.dialog.close();
+  layer.dialog.remove();
   syncScrollLock();
   layer.onClose?.();
   layer.waiting.forEach((resolve) => resolve());
@@ -189,11 +219,15 @@ function dismiss(layer) {
 
 window.addEventListener('popstate', (event) => {
   const alive = new Set(event.state?.lop || []);
-  while (layers.length && !alive.has(topLayer().id)) dismiss(topLayer());
+  while (layers.length && !alive.has(topLayer().id)) {
+    const layer = topLayer();
+    if (!layer.waiting.length && layer.onBack?.()) { history.pushState({ lop: layers.map((l) => l.id) }, ''); return; }
+    dismiss(layer);
+  }
 });
 
 /** Hộp thoại có tiêu đề, nội dung và nút đóng. */
-export function sheet({ title, body, footer, wide = false, className = '', hash, onClose }) {
+export function sheet({ title, body, footer, wide = false, className = '', hash, quiet, onClose, onBack }) {
   const titleId = `td-${uid()}`;
   const content = h('div', { class: 'tam-than' }, body);
   const dialog = h('dialog', { class: `tam ${wide ? 'tam-rong' : ''} ${className}`, 'aria-labelledby': titleId },
@@ -203,7 +237,7 @@ export function sheet({ title, body, footer, wide = false, className = '', hash,
         h('button', { class: 'nut-tron', type: 'button', 'aria-label': 'Đóng', onclick: () => closeLayer(layer) }, icon('dong'))),
       content,
       footer && h('footer', { class: 'tam-cuoi' }, footer)));
-  const layer = openLayer({ dialog, hash, onClose });
+  const layer = openLayer({ dialog, hash, quiet, onClose, onBack });
   layer.body = content;
   return layer;
 }

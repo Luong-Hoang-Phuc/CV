@@ -1,12 +1,17 @@
-// Nạp nội dung từ hình, tệp, link và chữ: nén hình, lấy chữ từ Word/PDF, nhận dạng link.
-import { loadScript, slug } from './chung.js';
+// Nạp nội dung từ hình, tệp, link và chữ: nén hình, làm sạch SVG, lấy chữ từ Word/PDF.
+import { loadScript, slug, toast } from './chung.js';
 import { htmlToText } from './van-ban.js';
 import { StoreError, MAX_FILE } from './kho.js';
 
 const FULL = 2400; // cạnh dài của hình để phóng to
 const THUMB = 900; // cạnh dài của hình trên thẻ
+const ICON = 512; // cạnh dài của biểu tượng
 
-export const isImage = (file) => /^image\/(jpeg|png|webp|gif|avif|bmp|heic|heif)$/i.test(file.type) || /\.(jpe?g|png|webp|gif|avif|bmp|heic|heif)$/i.test(file.name);
+export const IMAGE_TYPES = 'image/*,.svg,.ico,.heic';
+export const isImage = (file) => /^image\/(jpeg|png|webp|gif|avif|bmp|heic|heif|svg\+xml|x-icon|vnd\.microsoft\.icon)$/i.test(file.type)
+  || /\.(jpe?g|png|webp|gif|avif|bmp|heic|heif|svg|ico)$/i.test(file.name);
+const isSvg = (file) => file.type === 'image/svg+xml' || /\.svg$/i.test(file.name);
+const isIco = (file) => /icon$/i.test(file.type) || /\.ico$/i.test(file.name);
 const extension = (name) => (name.match(/\.([a-z0-9]{1,8})$/i)?.[1] || '').toLowerCase();
 export const baseName = (name) => name.replace(/\.[a-z0-9]{1,8}$/i, '').replace(/_+/g, ' ').trim().normalize('NFC');
 export const canReadText = (name) => /\.(docx|pdf|txt|md)$/i.test(name);
@@ -61,19 +66,115 @@ async function storeCanvas(store, source, width, height, note, onProgress) {
   const [fullBlob, smallBlob] = await Promise.all([encode(full, 0.86), encode(small, 0.8)]);
   const name = crypto.randomUUID();
   const ext = (blob) => (blob.type === 'image/webp' ? 'webp' : 'jpg');
-  const path = `${name}.${ext(fullBlob)}`;
-  const thumb = `${name}-nho.${ext(smallBlob)}`;
+  const path = store.path(`${name}.${ext(fullBlob)}`);
+  const thumb = store.path(`${name}-nho.${ext(smallBlob)}`);
   await Promise.all([store.upload(path, fullBlob, onProgress), store.upload(thumb, smallBlob)]);
   return { id: name.slice(0, 8), path, thumb, w: full.width, h: full.height, note };
 }
 
-/** Nén và lưu một hình. Hình được vẽ lại nên thông tin vị trí chụp (GPS) trong ảnh gốc bị bỏ. */
+const toPng = (canvas) => new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+
+/** Lưu một hình. Hình được vẽ lại nên thông tin vị trí chụp (GPS) trong ảnh gốc bị bỏ. SVG thì giữ nguyên nét vector. */
 export async function storeImage(store, file, onProgress) {
-  const bitmap = await decode(file);
+  if (isSvg(file)) return storeSvg(store, file, FULL, THUMB, onProgress);
+  const bitmap = await decode(isIco(file) ? await biggestIcon(file) : file);
   try {
     return await storeCanvas(store, bitmap, bitmap.width, bitmap.height, '', onProgress);
   } finally {
     bitmap.close?.();
+  }
+}
+
+/** Lưu biểu tượng từ SVG, ICO hoặc ảnh thường; giữ nền trong suốt. */
+export async function storeIcon(store, file) {
+  if (isSvg(file)) return storeSvg(store, file, ICON, ICON / 2);
+  const bitmap = await decode(isIco(file) ? await biggestIcon(file) : file);
+  const canvas = scaled(bitmap, bitmap.width, bitmap.height, ICON);
+  bitmap.close?.();
+  if (Math.max(canvas.width, canvas.height) < 64) toast(`Hình này nhỏ (${canvas.width} × ${canvas.height} px) nên hiện ra hơi mờ. SVG hoặc PNG từ 128 px sẽ rõ hơn.`, { time: 7000 });
+  const path = store.path(`${crypto.randomUUID()}.png`);
+  await store.upload(path, await toPng(canvas));
+  return { path, thumb: '', w: canvas.width, h: canvas.height };
+}
+
+/** ICO chứa nhiều cỡ hình trong một tệp: lấy riêng cỡ lớn nhất. */
+async function biggestIcon(file) {
+  const view = new DataView(await file.arrayBuffer());
+  if (view.byteLength < 22 || view.getUint32(0, true) !== 0x10000) return file; // không phải ICO thật
+  let best = null;
+  for (let i = 0, at = 6; i < view.getUint16(4, true) && at + 16 <= view.byteLength; i++, at += 16) {
+    const entry = { at, size: view.getUint8(at) || 256, bits: view.getUint16(at + 6, true), length: view.getUint32(at + 8, true), offset: view.getUint32(at + 12, true) };
+    if (!best || entry.size > best.size || (entry.size === best.size && entry.bits > best.bits)) best = entry;
+  }
+  if (!best) return file;
+  const body = new Uint8Array(view.buffer).slice(best.offset, best.offset + best.length);
+  if (body[0] === 0x89 && body[1] === 0x50) return new Blob([body], { type: 'image/png' });
+  const head = new Uint8Array(22);
+  head.set([0, 0, 1, 0, 1, 0]);
+  head.set(new Uint8Array(view.buffer).slice(best.at, best.at + 12), 6);
+  head[18] = 22; // hình bắt đầu ngay sau phần đầu
+  return new Blob([head, body], { type: 'image/x-icon' });
+}
+
+const UNITS = { px: 1, pt: 4 / 3, pc: 16, mm: 96 / 25.4, cm: 96 / 2.54, in: 96 };
+
+/** Bỏ những gì CSS trong SVG tải từ nơi khác về. */
+const localCss = (css) => css.replace(/@import[^;]*;?/gi, '')
+  .replace(/url\(([^)]*)\)/gi, (all, target) => (/^\s*['"]?(#|data:)/i.test(target) ? all : 'none'));
+
+/** Làm sạch SVG: bỏ mã chạy được và đường dẫn ra ngoài, ghi rõ khổ để trình duyệt nào cũng vẽ đúng. */
+export function cleanSvg(source, limit) {
+  const doc = new DOMParser().parseFromString(source, 'image/svg+xml');
+  // Tệp xuất từ phần mềm thiết kế đôi khi thiếu khai báo; bộ đọc HTML dễ tính hơn.
+  const svg = doc.documentElement.localName === 'svg' && !doc.querySelector('parsererror') ? doc.documentElement
+    : new DOMParser().parseFromString(source, 'text/html').querySelector('svg');
+  if (!svg) throw new StoreError('Không đọc được tệp SVG này. Hãy xuất lại từ phần mềm thiết kế.', 'svg-loi');
+  svg.querySelectorAll('script, foreignObject, iframe, object, embed, audio, video').forEach((el) => el.remove());
+  for (const el of [svg, ...svg.querySelectorAll('*')]) {
+    if (el.localName === 'style') el.textContent = localCss(el.textContent);
+    for (const { name, value } of [...el.attributes]) {
+      if (/^on/i.test(name) || (/(^|:)href$/i.test(name) && !/^\s*(#|data:image\/)/i.test(value))) el.removeAttribute(name);
+      else if (/url\(/i.test(value)) el.setAttribute(name, localCss(value));
+    }
+  }
+  const length = (name) => {
+    const [, number, unit] = (svg.getAttribute(name) || '').trim().match(/^([\d.]+)([a-z]*)$/i) || [];
+    return Number(number) * (UNITS[(unit || 'px').toLowerCase()] || 0) || 0;
+  };
+  const box = (svg.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
+  let [w, h] = [box[2], box[3]];
+  if (!(w > 0 && h > 0)) {
+    w = length('width') || 300;
+    h = length('height') || w;
+    svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  }
+  const ratio = limit / Math.max(w, h);
+  w = Math.max(1, Math.round(w * ratio));
+  h = Math.max(1, Math.round(h * ratio));
+  svg.setAttribute('width', w);
+  svg.setAttribute('height', h);
+  return { blob: new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' }), w, h, hasText: Boolean(svg.querySelector('text')) };
+}
+
+async function storeSvg(store, file, size, thumbSize, onProgress) {
+  const { blob, w, h, hasText } = cleanSvg(await file.text(), size);
+  const url = URL.createObjectURL(blob);
+  const img = new Image();
+  try {
+    img.src = url;
+    await img.decode();
+    const small = await toPng(scaled(img, w, h, thumbSize)); // bản PNG dùng cho hình nhỏ và cho tệp PDF
+    const name = crypto.randomUUID();
+    const path = store.path(`${name}.svg`);
+    const thumb = store.path(`${name}-nho.png`);
+    await Promise.all([store.upload(path, blob, onProgress), store.upload(thumb, small)]);
+    if (hasText) toast('SVG này còn chữ chưa chuyển thành nét. Máy khác không có phông đó sẽ hiện sai chữ, nên Create Outlines rồi xuất lại.', { time: 9000 });
+    return { id: name.slice(0, 8), path, thumb, w, h, note: '' };
+  } catch (error) {
+    if (error instanceof StoreError) throw error;
+    throw new StoreError('Trình duyệt không vẽ được tệp SVG này. Hãy xuất lại từ phần mềm thiết kế.', 'svg-loi');
+  } finally {
+    URL.revokeObjectURL(url);
   }
 }
 
@@ -83,9 +184,9 @@ export async function storeFile(store, file, onProgress) {
   }
   const folder = crypto.randomUUID();
   const ext = extension(file.name) || 'bin';
-  // Không cho kho trả về trang HTML hay SVG chạy được mã.
-  const blob = /^(html?|svg|xml|xhtml|js|mjs)$/.test(ext) ? new Blob([file], { type: 'application/octet-stream' }) : file;
-  const path = `${folder}/${slug(baseName(file.name))}.${ext}`;
+  // Tệp SVG tải về để nguyên, nhưng không để kho mở nó như một trang chạy được mã.
+  const blob = ext === 'svg' ? new Blob([file], { type: 'application/octet-stream' }) : file;
+  const path = store.path(`${folder}/${slug(baseName(file.name))}.${ext}`);
   await store.upload(path, blob, onProgress);
   return { id: folder.slice(0, 8), path, name: file.name.normalize('NFC'), size: file.size, type: ext };
 }

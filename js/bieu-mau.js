@@ -27,6 +27,16 @@ export function field({ label, value = '', key, onInput, hint, type = 'text', pl
   return box;
 }
 
+/** Danh sách thả. `options` là các cặp [giá trị, chữ hiện ra]. */
+export function selectField({ label, value = '', key, options, onInput }) {
+  const id = `o-${uid()}`;
+  const control = h('select', { id, class: 'o', value, dataset: { khoa: key || '' }, onchange: () => onInput(control.value) },
+    options.map(([option, text]) => h('option', { value: option }, text)));
+  const box = h('div', { class: 'o-khung' }, h('label', { for: id }, h('span', {}, label)), control);
+  box.control = control;
+  return box;
+}
+
 // Trình duyệt mới tự giãn ô theo chữ (field-sizing trong tao.css); trình duyệt cũ thì tính ở đây.
 const SELF_GROWING = window.CSS?.supports?.('field-sizing', 'content');
 

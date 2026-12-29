@@ -1,26 +1,30 @@
-// Bản nháp đang soạn: hoàn tác, làm lại, tự lưu, giữ bản sao trên máy khi mất mạng.
+// Portfolio đang soạn: hoàn tác, làm lại, tự giữ bản đang soạn, và nút Lưu để trang xem đổi theo.
 import { debounce } from './chung.js';
 import { normalize, publicCopy, usedPaths } from './du-lieu.js';
 
-const LOCAL = 'cv-portfolio:nhap-chua-luu';
+const OLD_LOCAL = 'cv-portfolio:nhap-chua-luu';
 const STEPS = 150;
 const text = (data) => JSON.stringify(normalize(data));
 
-const STATUS = { 'da-luu': 'Đã lưu nháp', 'cho-luu': 'Đang lưu…', 'dang-luu': 'Đang lưu…' };
-
 export class Draft {
-  constructor(store, { draft, published }) {
+  /** `opened` là kết quả của store.open(). */
+  constructor(store, { draft, rev, published }) {
     this.store = store;
-    this.rev = draft?.rev || 0;
+    this.localKey = `${OLD_LOCAL}:${store.me.id}`;
+    this.rev = rev;
     this.data = normalize(draft?.data || published?.data);
-    this.published = published && !published.data.off ? normalize(published.data) : null;
+    this.published = published ? normalize(published.data) : null;
+    this.savedAt = published?.time ? new Date(published.time) : null;
+    // Chữ của bản đã bấm Lưu; bỏ trống nghĩa là bản đang soạn có chỗ mới hơn trang xem.
+    const same = this.published && JSON.stringify(publicCopy(this.data)) === JSON.stringify(publicCopy(this.published));
+    this.savedText = same ? text(this.data) : '';
     this.undoSteps = [];
     this.redoSteps = [];
     this.version = 0;
-    this.savedVersion = 0;
-    this.status = 'da-luu';
+    this.keptVersion = 0;
+    this.status = 'yen';
     this.listeners = new Set();
-    this.saveSoon = debounce(() => this.save(), 1200);
+    this.keepSoon = debounce(() => this.save(), 1200);
     this.backupSoon = debounce(() => this.backup(), 400);
   }
 
@@ -38,16 +42,11 @@ export class Draft {
     this.emit({ type: 'trang-thai' });
   }
 
-  get statusText() {
-    return STATUS[this.status] || `${this.error?.code === 'mang' ? 'Mất mạng, chưa lưu' : 'Chưa lưu được'}. Bấm để thử lại`;
-  }
+  /** Bản đang soạn đã nằm trên máy chủ chưa. */
+  get unkept() { return this.version !== this.keptVersion; }
 
-  get unsaved() { return this.version !== this.savedVersion; }
-
-  /** Có gì khác với bản đang công khai hay không. */
-  get unpublished() {
-    return !this.published || JSON.stringify(publicCopy(normalize(this.data))) !== JSON.stringify(publicCopy(this.published));
-  }
+  /** Có thay đổi nào chưa bấm Lưu. */
+  get dirty() { return text(this.data) !== this.savedText; }
 
   /**
    * Mọi thay đổi đều đi qua đây để hoàn tác được. Các lần gõ liên tiếp vào cùng một ô (cùng `key`)
@@ -84,7 +83,7 @@ export class Draft {
     this.emit({ type: 'trang-thai' });
   }
 
-  /** Thay cả bản nháp bằng bản khác; vẫn hoàn tác được. */
+  /** Thay toàn bộ nội dung bằng bản khác; vẫn hoàn tác được. */
   replace(label, data) {
     this.pushStep({ label, text: JSON.stringify(this.data) });
     this.redoSteps = [];
@@ -116,7 +115,7 @@ export class Draft {
     this.emit({ type: 'trang-thai' });
   }
 
-  /** Mọi tệp mà bản nháp, bản công khai hoặc các bước hoàn tác còn dùng tới. */
+  /** Mọi tệp mà bản đang soạn, trang xem hoặc các bước hoàn tác còn dùng tới. */
   pathsInUse({ steps = true } = {}) {
     const paths = usedPaths(this.data);
     usedPaths(this.published, paths);
@@ -126,38 +125,53 @@ export class Draft {
 
   touch() {
     this.version++;
-    this.setStatus('cho-luu');
+    if (this.status !== 'dang-luu') this.setStatus('yen');
     this.backupSoon();
-    this.saveSoon();
+    this.keepSoon();
   }
 
-  /** Lưu ngay. Trả về true khi bản trên máy chủ đã đúng với bản đang soạn. */
-  save() {
-    this.saveSoon.cancel();
+  /**
+   * Đưa bản đang soạn lên máy chủ. Mặc định chỉ giữ lại cho lần sau; `show` là bấm nút Lưu, trang xem đổi theo.
+   * Trả về true khi xong.
+   */
+  save(show = false) {
+    this.keepSoon.cancel();
+    this.wantShow ||= show;
     this.saving ||= this.saveLoop().finally(() => { this.saving = null; });
     return this.saving;
   }
 
   async saveLoop() {
-    while (this.unsaved) {
-      const { version } = this;
+    while (this.unkept || this.wantShow) {
+      const { version, wantShow: show } = this;
       const attempt = text(this.data);
-      this.setStatus('dang-luu');
+      if (show) this.setStatus('dang-luu');
       try {
-        this.rev = await this.store.saveDraft(JSON.parse(attempt), this.rev);
-        this.savedVersion = version;
+        this.rev = await this.store.save(JSON.parse(attempt), this.rev, show);
+        this.keptVersion = version;
         this.lost = '';
+        if (show) this.markSaved(attempt);
       } catch (error) {
         if (error.code === 'xung-dot' && await this.adoptOwnSave(attempt, version)) continue;
         if (error.code === 'mang') this.lost = attempt; // có thể máy chủ đã ghi, chỉ là mình không nhận được trả lời
+        this.wantShow = false;
         this.setStatus('loi', error);
-        this.emit({ type: 'loi-luu', error });
+        this.emit({ type: 'loi-luu', error, show });
         return false;
       }
     }
     this.clearBackup();
-    this.setStatus('da-luu');
+    this.setStatus('yen');
     return true;
+  }
+
+  markSaved(attempt) {
+    this.wantShow = false;
+    this.savedText = attempt;
+    this.savedAt = new Date();
+    this.last = null; // chữ gõ sau khi lưu là một bước hoàn tác mới
+    this.published = publicCopy(JSON.parse(attempt));
+    this.emit({ type: 'da-luu' });
   }
 
   /** Mạng rớt đúng lúc máy chủ vừa ghi xong thì lần sau bị báo xung đột với chính mình: nhận ra và lưu tiếp. */
@@ -165,66 +179,58 @@ export class Draft {
     const lost = this.lost;
     this.lost = '';
     try {
-      this.serverDraft = (await this.store.load()).draft;
+      this.server = await this.store.open();
     } catch {
       return false;
     }
-    const onServer = this.serverDraft && text(this.serverDraft.data);
+    const onServer = this.server?.draft && text(this.server.draft.data);
     if (!onServer || (onServer !== attempt && onServer !== lost)) return false;
-    this.rev = this.serverDraft.rev;
-    if (onServer === attempt) this.savedVersion = version;
+    this.rev = this.server.rev;
+    if (onServer === attempt) this.keptVersion = version;
     return true;
   }
 
   /** Giữ bản đang soạn, ghi đè bản trên máy chủ. */
   keepMine(server) {
-    this.rev = server?.rev || 0;
+    this.rev = server.rev;
     return this.save();
   }
 
   /** Bỏ bản đang soạn, lấy bản trên máy chủ (vẫn hoàn tác được). */
   takeServer(server) {
     this.pushStep({ label: 'Lấy bản trên máy chủ', text: JSON.stringify(this.data) });
-    this.data = normalize(server.data);
+    this.data = normalize(server.draft?.data);
     this.rev = server.rev;
     this.version++;
-    this.savedVersion = this.version;
+    this.keptVersion = this.version;
     this.clearBackup();
-    this.setStatus('da-luu');
+    this.setStatus('yen');
     this.emit({ type: 'thay', label: 'Lấy bản trên máy chủ' });
   }
 
-  async publish() {
-    if (!await this.save()) throw this.error;
-    const row = await this.store.publish(this.data);
-    this.published = normalize(row.data);
-    this.emit({ type: 'da-dang' });
-  }
-
-  async unpublish() {
-    await this.store.unpublish();
-    this.published = null;
-    this.emit({ type: 'da-dang' });
-  }
-
-  // --- Bản sao trên máy này, phòng khi đóng trang lúc chưa lưu kịp ---
+  // --- Bản sao trên máy này, phòng khi đóng trang lúc chưa gửi kịp. Mỗi tài khoản một bản riêng. ---
 
   backup() {
-    if (!this.unsaved) return;
+    if (!this.unkept) return;
     try {
-      localStorage.setItem(LOCAL, JSON.stringify({ rev: this.rev, time: Date.now(), data: this.data }));
-    } catch { /* hết chỗ thì thôi, bản nháp vẫn được lưu lên máy chủ */ }
+      localStorage.setItem(this.localKey, JSON.stringify({ rev: this.rev, time: Date.now(), data: this.data }));
+    } catch { /* hết chỗ thì thôi, bản đang soạn vẫn được giữ trên máy chủ */ }
   }
 
   clearBackup() {
     this.backupSoon.cancel();
-    try { localStorage.removeItem(LOCAL); } catch { /* bỏ qua */ }
+    try { localStorage.removeItem(this.localKey); } catch { /* bỏ qua */ }
   }
 
   /** Bản sao còn sót từ lần trước, nếu nó khác bản trên máy chủ. */
   leftover() {
     try {
-      const saved = JSON.parse(localStorage.getItem(LOCAL));
+      if (this.store.me.manager) { // bản sao của lần trước khi tách tài khoản
+        const old = localStorage.getItem(OLD_LOCAL);
+        if (old && !localStorage.getItem(this.localKey)) localStorage.setItem(this.localKey, old);
+        localStorage.removeItem(OLD_LOCAL);
+      }
+      const saved = JSON.parse(localStorage.getItem(this.localKey));
       if (saved?.data && text(saved.data) !== text(this.data)) return saved;
     } catch { /* bản sao hỏng */ }
     this.clearBackup();

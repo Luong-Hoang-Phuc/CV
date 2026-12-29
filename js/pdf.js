@@ -1,26 +1,27 @@
 // Xuất portfolio ra PDF: chữ thật (chọn, tìm được), link bấm được, mỗi mục bắt đầu ở trang mới,
 // mỗi nội dung nằm trọn trong một trang.
-import { h, icon, sheet, loadScript, saveBlob, slug, safeUrl, prettyUrl, formatSize, toast } from './chung.js';
+import { h, icon, iconPaths, sheet, loadScript, saveBlob, slug, safeUrl, prettyUrl, formatSize, toast } from './chung.js';
 import { parseText } from './van-ban.js';
 import { fileUrl } from './kho.js';
+import { guideOf, palette, usesLevels, levelOf, LEVELS } from './du-lieu.js';
 
 const PAGE = { width: 595.28, height: 841.89, margin: 42 };
 const INNER = PAGE.width - PAGE.margin * 2;
 const INK = '#111111', SOFT = '#555555', LINK = '#0050b3';
 
-// Các ký tự phông Archivo có hình; ký tự khác (biểu tượng cảm xúc...) bị bỏ để không ra ô vuông.
-const COVERED = '20-7e a0-17f 18f 192 19d 1a0-1a1 1af-1b0 1c4-1dc 1e6-1e7 1ea-1eb 1fa-21b 22a-22d 230-233 237 259 272 2b9-2ba 2bc 2c6-2c7 2c9 2d8-2dd 300-304 306-30c 30f 311-313 31b 323-324 326-328 32e 331 335-338 394 3a9 3bc 3c0 1e24-1e25 1e62-1e63 1e6c-1e6d 1e80-1e85 1e9e 1ea0-1ef9 2009 2010-2011 2013-2015 2017-201a 201c-201e 2020-2022 2026 2030 2032-2033 2039-203a 203e 2044 2052 2070 2074-2079 207f-2089 2099 20a1 20a3-20a4 20a6-20a7 20a9 20ab-20ad 20b1-20b2 20b5 20b9-20ba 20bc-20bd 2105 2113 2116-2117 2122 2126 212e 2190-2195 21a8 2202 2205-2206 220f 2211-2212 2215 2219-221a 221e-221f 2229 222b 2248 2260-2261 2264-2265 25ca'
+// Các ký tự phông có hình; ký tự khác (biểu tượng cảm xúc...) bị bỏ để không ra ô vuông.
+const COVERED = '20-7e a0-107 10a-113 116-11b 11e-121 126-12b 12e-131 139-13a 13d-13e 141-144 147-148 14c-14d 150-155 158-15b 15e-16b 16e-17e 1a0-1a1 1af-1b0 1e6-1e7 2c6-2c7 2d8-2dc 300-304 306-30c 312 31b 323 326-328 394 3a3 3a6 3a9 3b1-3b5 3b8 3bb-3bc 3c0 3c3 3c6 1e20-1e21 1e80-1e85 1e9e 1ea0-1ef9 2011 2013-2014 2018-201a 201c-201e 2020-2022 2026 2030 2032-2033 2039-203a 2044 2070 2074-2079 2080-2089 20ab-20ac 2113 2116 2122 215b-215e 2190-2195 21d2 2202 220f 2211-2212 2215 221a 221e 222b 2248 2260 2264-2265 25a0-25a1 25aa 25b2 25ba 25bc 25c4 25c6 25cb 25cf 2713 2717'
   .split(' ').map((r) => r.split('-').map((v) => parseInt(v, 16)));
 const covered = (code) => COVERED.some(([from, to = from]) => code >= from && code <= to);
-const SWAP = { '✓': '√', '✔': '√', '☑': '√', '✅': '√', '●': '•', '▪': '•', '■': '•', '➔': '→', '➜': '→', '⇒': '→', 'δ': 'Δ', '\t': ' ', '\u2003': ' ', '\u202f': ' ', '\u200b': '' };
+const SWAP = { '✔': '✓', '☑': '✓', '✅': '✓', '❌': '✗', '➔': '→', '➜': '→', '⌀': 'Ø', '‐': '-', '‒': '–', '―': '—', '\t': ' ', '\u2003': ' ', '\u2009': ' ', '\u202f': ' ' };
 const safe = (text) => Array.from(String(text || '').normalize('NFC'), (ch) => SWAP[ch] ?? (covered(ch.codePointAt(0)) ? ch : '')).join('');
 
 let ready;
 function prepareEngine() {
   ready ||= (async () => {
     await loadScript('thu-vien/pdfmake.min.js');
-    const files = { normal: 'Archivo_400Regular.ttf', italics: 'Archivo_400Regular_Italic.ttf', bold: 'Archivo_700Bold.ttf', bolditalics: 'Archivo_700Bold_Italic.ttf' };
-    const heavy = 'Archivo_800ExtraBold.ttf';
+    const files = { normal: 'BeVietnamPro-400.ttf', italics: 'BeVietnamPro-400i.ttf', bold: 'BeVietnamPro-600.ttf', bolditalics: 'BeVietnamPro-600i.ttf' };
+    const heavy = 'BeVietnamPro-800.ttf';
     const vfs = {};
     await Promise.all([...Object.values(files), heavy].map(async (name) => {
       const response = await fetch(`chu/${name}`);
@@ -28,7 +29,7 @@ function prepareEngine() {
       vfs[name] = await blobToBase64(await response.blob());
     }));
     window.pdfMake.addVirtualFileSystem(vfs);
-    window.pdfMake.addFonts({ Archivo: files, Dam: { normal: heavy, bold: heavy, italics: heavy, bolditalics: heavy } });
+    window.pdfMake.addFonts({ Chinh: files, Dam: { normal: heavy, bold: heavy, italics: heavy, bolditalics: heavy } });
   })().catch((error) => { ready = undefined; throw error; });
   return ready;
 }
@@ -40,12 +41,24 @@ const blobToBase64 = (blob) => new Promise((resolve, reject) => {
   reader.readAsDataURL(blob);
 });
 
+/** Giải mã hình; SVG phải đi qua thẻ <img> trình duyệt mới vẽ được. */
+async function toBitmap(blob) {
+  if (blob.type !== 'image/svg+xml') return createImageBitmap(blob);
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return img;
+  } finally { URL.revokeObjectURL(url); }
+}
+
 /** Đọc hình thành JPEG để nhúng vào PDF. Hình không đọc được thì trả về null. */
 async function embedImage(ref, limit, square = false) {
   try {
     const response = await fetch(fileUrl(ref, { thumb: limit <= 900 }), { mode: 'cors' });
     if (!response.ok) return null;
-    const bitmap = await createImageBitmap(await response.blob());
+    const bitmap = await toBitmap(await response.blob());
     let { width: sw, height: sh } = bitmap, sx = 0, sy = 0;
     if (square) { const side = Math.min(sw, sh); sx = (sw - side) / 2; sy = (sh - side) * 0.25; sw = side; sh = side; }
     const ratio = Math.min(1, limit / Math.max(sw, sh));
@@ -102,6 +115,27 @@ function linkLines(links, files) {
 
 const TIME = 122; // cột thời gian của dòng thời gian
 
+/** Biểu tượng vuông cạnh `size`: hình đã tải lên, hoặc nét vẽ có sẵn (giữ dạng vector). */
+async function iconToPdf(ref, fallback, size) {
+  const picture = ref?.path && await embedImage(ref, 256);
+  if (picture) return { width: size, stack: [fit(picture, size, size)] };
+  const paths = iconPaths(ref?.ten || fallback).replaceAll('currentColor', INK);
+  return paths && { width: size, stack: [{ svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${INK}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`, width: size }] };
+}
+
+/** Dòng thời gian, mức đo; riêng mức thành thạo vẽ kèm thang năm nấc. */
+function whenToPdf(section, item) {
+  if (!item.when) return null;
+  const line = { text: safe(item.when), color: SOFT, bold: true, fontSize: 9.5, margin: [0, 0, 0, 2] };
+  const level = usesLevels(section) && levelOf(item.when);
+  if (!level) return line;
+  const steps = ['#b9b9b9', '#8f8f8f', '#646464', '#3b3b3b', '#111111'];
+  return {
+    columnGap: 7, margin: [0, 0, 0, 2],
+    columns: [{ width: LEVELS.length * 13, canvas: steps.map((color, i) => ({ type: 'rect', x: i * 13 + 0.5, y: 3, w: 11, h: 7, lineWidth: 0.8, lineColor: INK, color: i < level ? color : '#ffffff' })) }, { ...line, width: '*', margin: 0 }],
+  };
+}
+
 /** Lưới hình nhỏ, mỗi hàng 3 hình, không cắt hàng giữa hai trang. */
 function pictureGrid(pictures, inner) {
   const cell = (inner - 24) / 3;
@@ -123,14 +157,17 @@ function pictureGrid(pictures, inner) {
   return rows;
 }
 
-async function itemToPdf(item, layout, { full }) {
+async function itemToPdf(section, item, { full }) {
+  const { layout } = section;
   const [cover, ...rest] = item.images;
   const picture = cover && await embedImage(cover, 1400);
   const extra = full ? await Promise.all(rest.map((image) => embedImage(image, 900))) : [];
   const pictures = extra.map((image, i) => image && { image, note: rest[i].note }).filter(Boolean);
 
-  const when = item.when && { text: safe(item.when), color: SOFT, bold: true, fontSize: 9.5, margin: [0, 0, 0, 2] };
-  const title = item.title && { text: safe(item.title), style: 'h2' };
+  const when = whenToPdf(section, item);
+  const name = item.title && { text: safe(item.title), style: 'h2' };
+  const symbol = item.icon && await iconToPdf(item.icon, '', 17);
+  const title = symbol ? { columns: [symbol, { ...name, width: '*' }], columnGap: 7 } : name;
   const caption = item.caption && { text: safe(item.caption), margin: [0, 0, 0, 4], lineHeight: 1.3 };
   const body = full ? bodyToPdf(item.body) : [];
   const links = linkLines(item.links, item.files);
@@ -171,10 +208,12 @@ async function sectionToPdf(section, options, first) {
   const items = [];
   for (const item of section.items) {
     options.onStep?.();
-    items.push(await itemToPdf(item, section.layout, options));
+    items.push(await itemToPdf(section, item, options));
   }
+  const heading = { width: '*', text: safe(section.title), style: 'h1', tocItem: options.toc, tocMargin: [0, 3, 0, 3] };
+  const symbol = await iconToPdf(section.icon, guideOf(section.id).icon, 24);
   return [
-    { text: safe(section.title), style: 'h1', tocItem: options.toc, tocMargin: [0, 3, 0, 3], pageBreak: first ? undefined : 'before' },
+    { columns: [symbol, heading], columnGap: 10, pageBreak: first ? undefined : 'before' },
     ...items,
   ];
 }
@@ -183,7 +222,8 @@ const colorBar = (y) => ['#00aeef', '#ec008c', '#fff200', '#111111', '#7fd6f7', 
   .map((color, i) => ({ type: 'rect', x: PAGE.margin + i * 13, y, w: 13, h: 6, color }));
 
 async function coverToPdf(data, { site, toc }) {
-  const { profile, theme } = data;
+  const { profile } = data;
+  const { bg, text: ink } = palette(data.theme);
   const avatar = profile.avatar && await embedImage(profile.avatar, 700, true);
   const contacts = [
     profile.phone.trim() && { text: safe(profile.phone), link: `tel:${profile.phone.replace(/[^\d+]/g, '')}` },
@@ -198,11 +238,11 @@ async function coverToPdf(data, { site, toc }) {
     table: {
       widths: ['*'],
       body: [[{
-        fillColor: theme.bg, color: theme.text,
+        fillColor: bg, color: ink,
         columns: [
           avatar && { width: 118, stack: [{ image: avatar.data, width: 118, height: 118 }] },
           {
-            width: '*', color: theme.text,
+            width: '*', color: ink,
             stack: [
               { text: safe(profile.name) || 'Portfolio', font: 'Dam', fontSize: 27, lineHeight: 1.12 },
               profile.headline && { text: safe(profile.headline), bold: true, fontSize: 12.5, margin: [0, 3, 0, 8] },
@@ -226,14 +266,13 @@ async function coverToPdf(data, { site, toc }) {
 /**
  * Tạo tệp PDF.
  * @param {object} data bản công khai của portfolio
- * @param {{ sectionIds?: string[], full?: boolean, cover?: boolean, onProgress?: (n: number) => void }} options
+ * @param {{ site: string, sectionIds?: string[], full?: boolean, cover?: boolean, onProgress?: (n: number) => void }} options `site` là địa chỉ trang xem
  */
-export async function buildPdf(data, { sectionIds, full = true, cover = true, onProgress } = {}) {
+export async function buildPdf(data, { site, sectionIds, full = true, cover = true, onProgress }) {
   const sections = data.sections.filter((s) => !sectionIds || sectionIds.includes(s.id));
   const total = sections.reduce((n, s) => n + s.items.length, 0) || 1;
   let step = 0;
   await prepareEngine();
-  const site = location.protocol.startsWith('http') ? new URL('./', location.href).href : '';
   const options = { full, toc: cover && sections.length > 2, onStep: () => onProgress?.(++step / total) };
   const content = cover ? await coverToPdf(data, { site, toc: options.toc }) : [];
   for (const [i, section] of sections.entries()) content.push(...await sectionToPdf(section, options, !cover && i === 0));
@@ -253,7 +292,7 @@ export async function buildPdf(data, { sectionIds, full = true, cover = true, on
       columnGap: 12,
     }),
     content,
-    defaultStyle: { font: 'Archivo', fontSize: 10.5, lineHeight: 1.32, color: INK },
+    defaultStyle: { font: 'Chinh', fontSize: 10, lineHeight: 1.28, color: INK },
     styles: {
       h1: { font: 'Dam', fontSize: 21, lineHeight: 1.15, margin: [0, 0, 0, 12] },
       h2: { font: 'Dam', fontSize: 13.5, lineHeight: 1.18, margin: [0, 0, 0, 3] },
@@ -263,8 +302,8 @@ export async function buildPdf(data, { sectionIds, full = true, cover = true, on
   return document_.getBlob();
 }
 
-/** Hộp chọn mục rồi tải PDF. Truyền `only` để tải thẳng một mục. */
-export async function openPdfDialog(data, only) {
+/** Hộp chọn mục rồi tải PDF. Truyền `only` để chọn sẵn một mục. */
+export async function openPdfDialog(data, { only, site }) {
   const all = data.sections;
   const chosen = new Set(only ? [only] : all.map((s) => s.id));
   let full = true;
@@ -292,7 +331,7 @@ export async function openPdfDialog(data, only) {
     status.textContent = 'Đang tạo tệp PDF…';
     try {
       const single = chosen.size === 1 && all.length > 1;
-      const blob = await buildPdf(data, { sectionIds: [...chosen], full, cover: !single, onProgress: (n) => { bar.value = n * 0.9; } });
+      const blob = await buildPdf(data, { site, sectionIds: [...chosen], full, cover: !single, onProgress: (n) => { bar.value = n * 0.9; } });
       const part = single ? `-${all.find((s) => chosen.has(s.id)).title}` : '';
       const filename = `${slug(`${data.profile.name || 'Portfolio'}${part}`)}.pdf`;
       const url = saveBlob(blob, filename);
