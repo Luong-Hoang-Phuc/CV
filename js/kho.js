@@ -31,10 +31,10 @@ export async function loadPublished() {
     if (!response.ok) throw new Error(`Máy chủ trả về mã ${response.status}`);
     const [row] = await response.json();
     try {
-      if (row) localStorage.setItem(CACHE_KEY, JSON.stringify(row.data));
+      if (row && !row.data.off) localStorage.setItem(CACHE_KEY, JSON.stringify(row.data));
       else localStorage.removeItem(CACHE_KEY);
     } catch { /* máy người xem không cho lưu thì thôi */ }
-    return row?.data || null;
+    return row?.data.off ? null : row?.data || null;
   } catch (error) {
     try {
       const cached = JSON.parse(localStorage.getItem(CACHE_KEY));
@@ -108,6 +108,11 @@ export async function openStore() {
       const row = { id: 'cong-khai', data: publicCopy(data), updated_at: new Date().toISOString() };
       check(await table().upsert(row).select('id'));
       return row;
+    },
+
+    /** Tạm gỡ trang xem: người xem thấy lời báo đang cập nhật. */
+    async unpublish() {
+      check(await table().upsert({ id: 'cong-khai', data: { v: 1, off: true }, updated_at: new Date().toISOString() }).select('id'));
     },
 
     async upload(path, blob, onProgress) {

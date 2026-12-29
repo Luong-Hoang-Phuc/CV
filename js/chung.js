@@ -122,6 +122,8 @@ export const prettyUrl = (url) => {
 // ---------------------------------------------------------------------------
 
 const layers = [];
+// Trong khung xem thử của trang tạo thì không ghi lịch sử, để nút Back vẫn thuộc về trang tạo.
+const framed = window.parent !== window;
 
 export const topLayer = () => layers[layers.length - 1];
 
@@ -138,7 +140,7 @@ function syncScrollLock() {
 export function openLayer({ dialog = null, hash = '', onClose } = {}) {
   const layer = { id: uid(), dialog, onClose, waiting: [] };
   layers.push(layer);
-  history.pushState({ lop: layers.map((l) => l.id) }, '', hash ? `#${hash}` : location.pathname + location.search);
+  if (!framed) history.pushState({ lop: layers.map((l) => l.id) }, '', hash ? `#${hash}` : location.pathname + location.search);
   if (dialog) {
     if (!dialog.isConnected) document.body.append(dialog);
     dialog.showModal();
@@ -161,6 +163,10 @@ export function openLayer({ dialog = null, hash = '', onClose } = {}) {
 export function closeLayer(layer = topLayer()) {
   const index = layers.indexOf(layer);
   if (index < 0) return Promise.resolve();
+  if (framed) {
+    while (layers.includes(layer)) dismiss(topLayer());
+    return Promise.resolve();
+  }
   return new Promise((resolve) => {
     layer.waiting.push(resolve);
     history.go(index - layers.length);

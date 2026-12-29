@@ -213,7 +213,7 @@ function fromLegacy(old) {
   return next;
 }
 
-const itemHasContent = (it) => it.title.trim() || it.caption.trim() || it.body.trim() || it.images.length || it.files.length
+export const itemHasContent = (it) => it.title.trim() || it.caption.trim() || it.body.trim() || it.images.length || it.files.length
   || it.links.some((l) => safeUrl(l.url));
 
 // Dòng có "[Điền ...]" là lời nhắc cho người viết: chỉ thấy ở trang tạo, không bao giờ đăng ra.
@@ -230,6 +230,8 @@ function dropReminders(text) {
   });
   return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
+
+export const hasReminder = (text) => REMINDER.test(text);
 
 /** Các nội dung còn dòng "[Điền ...]". */
 export const reminders = (data) => data.sections.flatMap((section) => section.items
@@ -268,7 +270,7 @@ export function usedPaths(data, into = new Set()) {
 // --- Danh mục kiểm tra hoàn thiện portfolio, mục 6.6 của Sổ tay -----------------------
 
 const TOOLS = /adobe|acrobat|illustrator|photoshop|indesign|esko|artios|pitstop|i1 ?profiler|x-?rite|prinect|imposition|signa|preps|excel|power ?bi|\brip\b|\bicc\b|\biso\b|\bg7\b|\bpso\b|fogra|pdf\/x|gracol|swop|pantone/i;
-const sentences = (text) => plainText(text).split(/[.!?…]+(?=\s|$)/).filter((t) => t.trim().length > 8).length;
+export const countSentences = (text) => plainText(text).split(/[.!?…]+(?=\s|$)/).filter((t) => t.trim().length > 8).length;
 
 /** Ba phần Context, Action, Result của một thẻ dự án, và trong phần kết quả có con số hay không. */
 export function carStatus(item) {
@@ -307,7 +309,7 @@ export function checklist(data) {
   const marks = checkMarks(pub);
   const ticked = (n) => data.checks?.[n] === marks[n];
 
-  const count = sentences(profile.intro);
+  const count = countSentences(profile.intro);
   const projects = items('du-an');
   const good = projects.filter((it) => { const { missing, measured } = carStatus(it); return !missing.length && measured; });
   const weak = projects.find((it) => !good.includes(it));
