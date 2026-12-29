@@ -8,20 +8,87 @@ export const LAYOUTS = {
   ds: 'Danh sách gọn',
 };
 
-/** Các mục theo Bảng 6.1 của Sổ tay thực tập. Mục chưa có nội dung sẽ không hiện ở trang xem. */
-const DEFAULT_SECTIONS = [
-  ['gioi-thieu', 'Giới thiệu', 'ds', 'Định hướng nghề, thế mạnh, mục tiêu. Cụ thể, 3 đến 4 câu.'],
-  ['du-an', 'Dự án tiêu biểu', 'the', 'Nên có 3 đến 6 dự án. Mỗi dự án nêu bối cảnh, việc đã làm và kết quả đo được.'],
-  ['kinh-nghiem', 'Kinh nghiệm thực tập', 'moc', 'Doanh nghiệp, vị trí, công việc, kết quả có số liệu.'],
-  ['tien-trinh', 'Tiến trình thực tập', 'moc', 'Mốc theo tuần, cho thấy sự tiến bộ.'],
-  ['ky-nang', 'Kỹ năng chuyên môn', 'ds', 'Công nghệ in, phần mềm, tiêu chuẩn. Gắn mức độ thành thạo và minh chứng.'],
-  ['chung-chi', 'Chứng chỉ và khóa học', 'the', 'Kèm ảnh hoặc tệp chứng chỉ.'],
-  ['nang-luc', 'Năng lực và KPI', 'ds', 'Đối chiếu khung KPI ở Phần 5 của Sổ tay: chỉ báo đạt được và mức đo.'],
-  ['loi-chung', 'Lời chứng thực', 'ds', 'Nhận xét của người hướng dẫn, đã được phép trích dẫn.'],
-  ['tai-lieu', 'Tài liệu tải về', 'ds', 'CV, bảng điểm, thư giới thiệu.'],
+// Cấu trúc theo Bảng 6.1 của Sổ tay thực tập, giữ đúng thứ tự.
+// Dòng 1 đến 3 nằm ở phần đầu trang xem, từ dòng 4 mỗi dòng là một mục.
+// Mục chưa có nội dung sẽ không hiện ở trang xem.
+export const PROFILE_PARTS = [
+  { id: 'anh', title: 'Ảnh & tiêu đề nghề', hint: 'Ảnh chân dung chuyên nghiệp, họ tên, một tiêu đề nghề rõ ràng.' },
+  { id: 'gioi-thieu', title: 'Giới thiệu ngắn', hint: '3–4 câu: định hướng nghề, thế mạnh, mục tiêu. Cụ thể, tránh chung chung.' },
+  { id: 'lien-he', title: 'Thông tin liên hệ', hint: 'Email chuyên nghiệp, số điện thoại, LinkedIn, khu vực làm việc, nút tải CV (PDF).' },
 ];
 
-export const HINTS = Object.fromEntries(DEFAULT_SECTIONS.map(([id, , , hint]) => [id, hint]));
+const SECTIONS = {
+  'ky-nang': {
+    title: 'Kỹ năng chuyên môn', layout: 'ds', add: 'kỹ năng',
+    hint: 'Công nghệ in, phần mềm, tiêu chuẩn. Gắn mức độ thành thạo.',
+    when: ['Mức độ thành thạo', 'Ví dụ: Thành thạo'],
+    name: 'Ví dụ: Quản lý màu',
+    caption: 'Ví dụ: Đo ΔE00 bằng X-Rite, Acrobat Output Preview, ISO 12647',
+  },
+  'chung-chi': {
+    title: 'Chứng chỉ & khóa học', layout: 'the', add: 'chứng chỉ',
+    hint: 'G7, PSO, an toàn lao động, phần mềm, ngoại ngữ. Kèm ảnh hoặc tệp minh chứng.',
+    when: ['Thời gian cấp', 'Ví dụ: Tháng 10/2026'],
+    name: 'Ví dụ: An toàn lao động',
+    caption: 'Nơi cấp, nội dung chính',
+  },
+  'kinh-nghiem': {
+    title: 'Kinh nghiệm thực tập', layout: 'moc', add: 'kỳ thực tập',
+    hint: 'Doanh nghiệp, vị trí, công việc, kết quả có số liệu. Có thể thêm các kỳ thực tập trong trường.',
+    when: ['Thời gian', 'Ví dụ: 17/8 – 5/11/2026'],
+    name: 'Vị trí, doanh nghiệp',
+    caption: 'Công việc chính và kết quả có số liệu',
+    frame: ['Chèn khung công việc, kết quả', '## Công việc\n- [Điền: việc đã làm, thiết bị, phần mềm]\n\n## Kết quả\n- [Điền: con số đo được]'],
+  },
+  'du-an': {
+    title: 'Dự án/sản phẩm tiêu biểu', layout: 'the', add: 'dự án',
+    hint: '3–6 thẻ dự án: bối cảnh, vai trò, việc đã làm, kết quả đo được, minh chứng đã ẩn thông tin khách hàng. Có thể đưa cả đồ án trong trường.',
+    when: ['Thời gian', 'Ví dụ: Tuần 7 (28/9 – 1/10/2026)'],
+    name: 'Ví dụ: Ổn định màu cho đơn hàng hộp giấy',
+    caption: 'Một, hai câu: vấn đề gì, kết quả đo được bao nhiêu',
+    frame: ['Chèn khung CAR', [
+      '## Bối cảnh', '[Điền: đơn hàng hoặc nhiệm vụ, công nghệ và vật liệu, yêu cầu chất lượng]', '',
+      '## Hành động', '- [Điền: vai trò và việc đã làm]', '- [Điền: thiết bị, phần mềm, tiêu chuẩn đã dùng]', '',
+      '## Kết quả', '- [Điền: con số đo được so với tiêu chí]', '- [Điền: minh chứng đã ẩn thông tin khách hàng]',
+    ].join('\n')],
+  },
+  'tien-trinh': {
+    title: 'Tiến trình thực tập', layout: 'moc', add: 'mốc',
+    hint: 'Nhật ký, mốc theo tuần, cho thấy sự tiến bộ. Có thể cập nhật ngay trong kỳ thực tập.',
+    when: ['Tuần', 'Ví dụ: Tuần 1 (17 – 20/8)'],
+    name: 'Việc chính trong tuần',
+    caption: 'Đã làm gì, học được gì',
+  },
+  'nang-luc': {
+    title: 'Năng lực & KPI', layout: 'ds', add: 'chỉ báo',
+    hint: 'Đối chiếu khung KPI ở Phần 5 và Phụ lục E: chỉ báo đạt được và mức đo lường.',
+    when: ['Mức đo', 'Ví dụ: 3 sự cố, yêu cầu ≥ 3'],
+    name: 'Ví dụ: Vận hành in',
+    caption: 'Kết quả đạt được và minh chứng',
+  },
+  'loi-chung': {
+    title: 'Lời chứng thực', layout: 'ds', add: 'lời chứng thực',
+    hint: 'Nhận xét ngắn của cán bộ hướng dẫn hoặc giảng viên, đã được phép trích dẫn.',
+    when: ['Chức vụ', 'Ví dụ: Cán bộ hướng dẫn'],
+    name: 'Người nhận xét',
+    caption: 'Trích nguyên văn lời nhận xét',
+  },
+  'tai-lieu': {
+    title: 'Tài liệu tải về', layout: 'ds', add: 'tài liệu',
+    hint: 'CV, bảng điểm, thư giới thiệu nếu có.',
+    when: ['Ngày cập nhật', 'Không bắt buộc'],
+    name: 'Ví dụ: Bảng điểm',
+    caption: 'Tài liệu này là gì',
+  },
+};
+
+const GENERIC = {
+  add: 'nội dung', hint: 'Mục thêm theo nhu cầu.', when: ['Thời gian', 'Không bắt buộc'],
+  name: 'Tiêu đề hiện dưới hình', caption: 'Một, hai câu tóm tắt',
+};
+
+/** Gợi ý khi điền một mục: nhãn ô, ví dụ, khung nội dung. */
+export const guideOf = (sectionId) => SECTIONS[sectionId] || GENERIC;
 
 export const DEFAULT_THEME = { bg: '#eaff00', btn: '#000000', btnText: '#ffffff', text: '#000000' };
 
@@ -53,7 +120,8 @@ export function emptyPortfolio() {
       phone: '', email: '', place: '', links: [], cv: null,
     },
     theme: { ...DEFAULT_THEME },
-    sections: DEFAULT_SECTIONS.map(([id, title, layout]) => newSection(title, layout, id)),
+    sections: Object.entries(SECTIONS).map(([id, { title, layout }]) => newSection(title, layout, id)),
+    checks: {},
   };
 }
 
@@ -112,6 +180,7 @@ export function normalize(raw) {
         files: list(it.files).map(cleanFile).filter(Boolean),
       })),
     })) : base.sections,
+    checks: Object.fromEntries(['2', '4', '8', '9'].map((n) => [n, str(raw.checks?.[n]).slice(0, 20)]).filter(([, v]) => v)),
   };
 }
 
@@ -134,6 +203,7 @@ function fromLegacy(old) {
     const body = htmlToText(str(value.content));
     if (!body && !links.length) continue;
     if (key === 'mang-xa-hoi') { next.profile.links.push(...links); if (!body) continue; }
+    if (key === 'gioi-thieu' && body) { next.profile.intro = body; if (!links.length) continue; }
     const title = str(value.title).replace(/^\s*\d+[.)]\s*/, '');
     let section = next.sections.find((s) => s.id === key);
     if (!section) next.sections.push(section = newSection(title || key, 'ds', /^[\w-]+$/.test(key) ? key : uid()));
@@ -146,15 +216,39 @@ function fromLegacy(old) {
 const itemHasContent = (it) => it.title.trim() || it.caption.trim() || it.body.trim() || it.images.length || it.files.length
   || it.links.some((l) => safeUrl(l.url));
 
-/** Bản đưa ra công khai: bỏ hẳn những gì đang ẩn hoặc còn trống, để không lộ trong dữ liệu trang. */
+// Dòng có "[Điền ...]" là lời nhắc cho người viết: chỉ thấy ở trang tạo, không bao giờ đăng ra.
+const REMINDER = /\[\s*điền\b[^\]]*\](?!\()/iu;
+function dropReminders(text) {
+  if (!REMINDER.test(text)) return text;
+  const lines = text.split('\n').filter((line) => !REMINDER.test(line));
+  const isHeading = (line) => /^\s*#{1,4}\s/.test(line);
+  // Tiêu đề nhỏ không còn gì bên dưới thì cũng bỏ.
+  const kept = lines.filter((line, i) => {
+    if (!isHeading(line)) return true;
+    const next = lines.slice(i + 1).find((l) => l.trim());
+    return next && !isHeading(next);
+  });
+  return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/** Các nội dung còn dòng "[Điền ...]". */
+export const reminders = (data) => data.sections.flatMap((section) => section.items
+  .filter((item) => [item.title, item.when, item.caption, item.body].some((t) => REMINDER.test(t)))
+  .map((item) => ({ section, item })));
+
+/** Bản đưa ra công khai: bỏ hẳn những gì đang ẩn, còn trống hoặc còn chờ điền, để không lộ trong dữ liệu trang. */
 export function publicCopy(data) {
-  const copy = structuredClone(data);
+  const { checks, ...copy } = structuredClone(data);
+  copy.profile.intro = dropReminders(copy.profile.intro);
   copy.profile.facts = copy.profile.facts.filter((f) => f.on && f.value.trim());
   copy.profile.links = copy.profile.links.filter((l) => safeUrl(l.url));
   copy.sections = copy.sections.filter((s) => s.on).map((s) => ({
     ...s,
-    items: s.items.filter((it) => it.on && itemHasContent(it))
-      .map((it) => ({ ...it, links: it.links.filter((l) => safeUrl(l.url)) })),
+    items: s.items.filter((it) => it.on).map((it) => ({
+      ...it,
+      title: dropReminders(it.title), when: dropReminders(it.when), caption: dropReminders(it.caption), body: dropReminders(it.body),
+      links: it.links.filter((l) => safeUrl(l.url)),
+    })).filter(itemHasContent),
   })).filter((s) => s.items.length);
   return copy;
 }
@@ -171,25 +265,122 @@ export function usedPaths(data, into = new Set()) {
   return into;
 }
 
-/** Danh mục kiểm tra trước khi đăng, theo mục 6.6 của Sổ tay. */
+// --- Danh mục kiểm tra hoàn thiện portfolio, mục 6.6 của Sổ tay -----------------------
+
+const TOOLS = /adobe|acrobat|illustrator|photoshop|indesign|esko|artios|pitstop|i1 ?profiler|x-?rite|prinect|imposition|signa|preps|excel|power ?bi|\brip\b|\bicc\b|\biso\b|\bg7\b|\bpso\b|fogra|pdf\/x|gracol|swop|pantone/i;
+const sentences = (text) => plainText(text).split(/[.!?…]+(?=\s|$)/).filter((t) => t.trim().length > 8).length;
+
+/** Ba phần Context, Action, Result của một thẻ dự án, và trong phần kết quả có con số hay không. */
+export function carStatus(item) {
+  const parts = {};
+  let current = '';
+  for (const line of dropReminders(item.body).split('\n')) {
+    const heading = line.match(/^#{1,4}\s+(.+)$/)?.[1];
+    if (heading) {
+      current = /bối cảnh|context/i.test(heading) ? 'c' : /hành động|việc đã làm|công việc|action/i.test(heading) ? 'a' : /kết quả|result/i.test(heading) ? 'r' : '';
+    } else if (current && line.replace(/^[-\s\d.)]+/, '').trim()) parts[current] = `${parts[current] || ''} ${line.replace(/^\s*\d+[.)]\s/, '')}`;
+  }
+  const missing = [!parts.c && 'Bối cảnh', !parts.a && 'Hành động', !parts.r && 'Kết quả'].filter(Boolean);
+  return { missing, measured: /\d/.test(`${parts.r || ''} ${dropReminders(item.caption)}`) };
+}
+
+const hash = (text) => {
+  let value = 5381;
+  for (let i = 0; i < text.length; i++) value = Math.imul(value, 33) ^ text.charCodeAt(i);
+  return (value >>> 0).toString(36);
+};
+
+/** Dấu của phần đã tự kiểm tra: nội dung đổi thì dấu cũ hết hiệu lực, phải kiểm tra lại. */
+function checkMarks(pub) {
+  const links = [...pub.profile.links, ...pub.sections.flatMap((s) => s.items.flatMap((it) => it.links))].map((l) => l.url);
+  return { 2: hash(pub.profile.intro), 4: hash([...usedPaths(pub), ...links].sort().join('\n')), 8: 'dat', 9: 'dat' };
+}
+
+/**
+ * Chín dòng của mục 6.6, giữ nguyên lời. `ok`: đã đạt. `tick`: phải tự kiểm tra rồi đánh dấu.
+ * `pane`: chỗ cần sửa trong trang tạo.
+ */
 export function checklist(data) {
-  const { profile } = data;
   const pub = publicCopy(data);
-  const section = (id) => pub.sections.find((s) => s.id === id);
-  const projects = section('du-an')?.items || [];
-  const measured = projects.filter((it) => /\d/.test(it.caption + it.body)).length;
-  const mssv = profile.facts.some((f) => f.on && f.value.trim() && /mssv|mã số/i.test(f.label));
+  const { profile } = pub;
+  const items = (id) => pub.sections.find((s) => s.id === id)?.items || [];
+  const marks = checkMarks(pub);
+  const ticked = (n) => data.checks?.[n] === marks[n];
+
+  const count = sentences(profile.intro);
+  const projects = items('du-an');
+  const good = projects.filter((it) => { const { missing, measured } = carStatus(it); return !missing.length && measured; });
+  const weak = projects.find((it) => !good.includes(it));
+  const weakStatus = weak && carStatus(weak);
+  const skills = items('ky-nang').filter((it) => TOOLS.test(`${it.title} ${it.caption} ${it.body}`)).length;
+  const weeks = items('tien-trinh').filter((it) => /tuần/i.test(`${it.when} ${it.title}`)).length;
+  const evidence = usedPaths(pub).size > 0 || pub.sections.some((s) => s.items.some((it) => it.links.length));
+  const join = (list) => list.filter(Boolean).join(', ');
+
   return [
-    { ok: Boolean(profile.avatar), text: 'Ảnh chân dung' },
-    { ok: Boolean(profile.name.trim() && profile.headline.trim()), text: 'Họ tên và tiêu đề nghề rõ ràng' },
-    { ok: Boolean(profile.intro.trim() || section('gioi-thieu')), text: 'Giới thiệu ngắn' },
-    { ok: projects.length >= 3 && measured >= 3, text: `Tối thiểu 3 dự án có số liệu (đang có ${measured})` },
-    { ok: Boolean(section('ky-nang')), text: 'Kỹ năng gắn với phần mềm, tiêu chuẩn ngành in' },
-    { ok: Boolean(section('tien-trinh')), text: 'Tiến trình thực tập theo tuần' },
-    { ok: Boolean(profile.email.trim() || profile.phone.trim()), text: 'Thông tin liên hệ' },
-    { ok: Boolean(profile.cv), text: 'Tệp CV để tải về' },
-    { ok: !mssv, text: 'Mã số sinh viên đang ẩn (nhà tuyển dụng không cần)' },
+    {
+      id: 1, pane: 'anh', text: 'Ảnh chân dung chuyên nghiệp và tiêu đề nghề rõ ràng.',
+      ok: Boolean(profile.avatar && profile.headline.trim()),
+      note: join([!profile.avatar && 'chưa có ảnh chân dung', !profile.headline.trim() && 'chưa có tiêu đề nghề']),
+    },
+    {
+      id: 2, pane: 'gioi-thieu', text: 'Giới thiệu ngắn cụ thể, đúng chính tả, không sáo rỗng.',
+      tick: count >= 2, ok: count >= 2 && ticked(2),
+      note: count < 2 ? 'cần 3 đến 4 câu' : `đang có ${count} câu, đọc lại chính tả rồi đánh dấu`,
+    },
+    {
+      id: 3, pane: 'du-an', item: weak?.id, text: 'Tối thiểu 3 thẻ dự án theo cấu trúc CAR, có số liệu đo được.',
+      ok: good.length >= 3,
+      note: `đạt ${good.length}/${Math.max(3, projects.length)} thẻ${weak ? `, “${weak.title || 'Chưa có tiêu đề'}” thiếu ${weakStatus.missing.length ? `phần ${weakStatus.missing.join(', ')}` : 'số liệu ở phần Kết quả'}` : ''}`,
+    },
+    {
+      id: 4, text: 'Mọi minh chứng đã ẩn thông tin khách hàng và được phép công khai.',
+      tick: true, required: true, ok: ticked(4),
+      note: evidence ? 'xem lại từng hình, tệp, link rồi đánh dấu' : 'chưa có hình hay tệp nào',
+    },
+    {
+      id: 5, pane: 'ky-nang', text: 'Kỹ năng gắn với phần mềm/tiêu chuẩn cụ thể của ngành in.',
+      ok: skills > 0, note: skills ? `${skills} kỹ năng có nêu phần mềm hoặc tiêu chuẩn` : 'chưa nêu phần mềm hay tiêu chuẩn nào',
+    },
+    {
+      id: 6, pane: 'tien-trinh', text: 'Có mục tiến trình thực tập cập nhật theo tuần.',
+      ok: weeks > 0, note: weeks ? `đang có ${weeks} tuần` : 'chưa có tuần nào',
+    },
+    {
+      id: 7, pane: 'lien-he', text: 'Thông tin liên hệ và nút tải CV hoạt động.',
+      ok: Boolean((profile.email.trim() || profile.phone.trim()) && profile.cv),
+      note: join([!profile.email.trim() && !profile.phone.trim() && 'chưa có email hay số điện thoại', !profile.cv && 'chưa có tệp CV']),
+    },
+    { id: 8, action: 'qr', text: 'URL ngắn gọn, mã QR kiểm tra được trên điện thoại.', tick: true, ok: ticked(8), note: 'quét thử bằng điện thoại rồi đánh dấu' },
+    { id: 9, action: 'thu', text: 'Kiểm tra hiển thị trên điện thoại (responsive) và khi in PDF.', tick: true, ok: ticked(9), note: 'mở xem thử và tải PDF rồi đánh dấu' },
   ];
+}
+
+/** Đánh dấu hoặc bỏ dấu một dòng phải tự kiểm tra. */
+export function setCheck(data, id, on) {
+  data.checks ||= {};
+  if (on) data.checks[id] = checkMarks(publicCopy(data))[id];
+  else delete data.checks[id];
+}
+
+/** Vị trí trên dòng thời gian: "Tuần 3" hoặc ngày đầu tiên có trong chữ. Không đọc được thì trả về null. */
+export function timeKey(when) {
+  const week = when.match(/tuần\s*(\d{1,2})/i);
+  if (week) return { kind: 'tuan', value: Number(week[1]) };
+  const year = Number(when.match(/(?:19|20)\d{2}/)?.[0]);
+  if (!year) return null;
+  const day = when.match(/(\d{1,2})\s*[/.-]\s*(\d{1,2})(?!\d)/);
+  const month = when.match(/(\d{1,2})\s*[/.-]\s*(?:19|20)\d{2}/);
+  return { kind: 'ngay', value: day ? year * 10000 + Number(day[2]) * 100 + Number(day[1]) : year * 10000 + (month ? Number(month[1]) * 100 : 0) };
+}
+
+/** Bản xếp đúng dòng thời gian của danh sách; trả về null khi đã đúng thứ tự hoặc không đủ thông tin để xếp. */
+export function sortedByTime(items) {
+  const keys = new Map(items.map((it) => [it, timeKey(it.when)]));
+  const kinds = new Set([...keys.values()].map((k) => k?.kind));
+  if (items.length < 2 || kinds.size !== 1 || kinds.has(undefined)) return null;
+  const sorted = [...items].sort((a, b) => keys.get(a).value - keys.get(b).value);
+  return sorted.every((it, i) => it === items[i]) ? null : sorted;
 }
 
 export function contrast(a, b) {

@@ -125,8 +125,13 @@ const layers = [];
 
 export const topLayer = () => layers[layers.length - 1];
 
+/** Khóa cuộn phần nền khi có khung nổi; bù bề rộng thanh cuộn để trang không nhảy ngang. */
 function syncScrollLock() {
-  document.documentElement.classList.toggle('khoa-cuon', layers.some((l) => l.dialog));
+  const root = document.documentElement;
+  const lock = layers.some((l) => l.dialog);
+  if (lock === root.classList.contains('khoa-cuon')) return;
+  if (lock) root.style.setProperty('--thanh-cuon', `${window.innerWidth - root.clientWidth}px`);
+  root.classList.toggle('khoa-cuon', lock);
 }
 
 /** Mở một lớp. `dialog` có thể bỏ trống khi lớp chỉ là một màn hình con của trang. */

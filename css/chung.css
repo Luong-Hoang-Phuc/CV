@@ -22,6 +22,7 @@
 *, *::before, *::after { box-sizing: border-box; min-width: 0; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-behavior: smooth; }
 html.khoa-cuon { overflow: hidden; }
+html.khoa-cuon body { padding-right: var(--thanh-cuon, 0); }
 body { margin: 0; font: 400 1rem/1.6 Archivo, 'Segoe UI', Roboto, Arial, sans-serif; color: var(--muc); overflow-x: clip; -webkit-tap-highlight-color: transparent; }
 h1, h2, h3, h4, p, ul, ol, dl, dd, figure, fieldset { margin: 0; }
 img, svg, video { max-width: 100%; }

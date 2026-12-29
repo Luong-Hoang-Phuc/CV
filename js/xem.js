@@ -72,8 +72,8 @@ function dieline(profile) {
     const qr = qrElement(siteUrl);
     for (const [key, value] of Object.entries({ x: 386, y: 206, width: 160, height: 160 })) qr.setAttribute(key, value);
     const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-    for (const [key, value] of Object.entries({ x: 466, y: 388, 'text-anchor': 'middle', 'font-size': 13.5 })) label.setAttribute(key, value);
-    label.textContent = 'Quét để mở trên điện thoại';
+    for (const [key, value] of Object.entries({ x: 466, y: 388, 'text-anchor': 'middle', 'font-size': 13 })) label.setAttribute(key, value);
+    label.textContent = 'Quét để mở trang này';
     svg.querySelector('.o-qr').append(qr, label);
   });
   const alt = `Ảnh chân dung ${profile.name}`.trim();
@@ -89,6 +89,7 @@ const contactList = (profile) => [
 ].filter(Boolean);
 
 function renderHero({ profile }) {
+  const contacts = contactList(profile);
   const facts = [...profile.facts.map((f) => [f.label, f.value]), profile.place.trim() && ['Khu vực', profile.place]].filter(Boolean);
   return h('header', { class: 'dau' }, h('div', { class: 'khung' },
     h('div', { class: 'dau-a' },
@@ -97,9 +98,9 @@ function renderHero({ profile }) {
     dieline(profile),
     h('div', { class: 'dau-b' },
       profile.intro.trim() && h('div', { class: 'gioi-thieu van-ban' }, renderText(profile.intro)),
-      h('div', { class: 'lien-he' },
+      (profile.cv || contacts.length > 0) && h('div', { class: 'lien-he' },
         profile.cv && h('a', { class: 'nut', href: fileUrl(profile.cv, { download: true }) }, icon('tai'), 'Tải CV'),
-        contactList(profile).map((c) => {
+        contacts.map((c) => {
           const link = linkTo(c.href, icon(c.icon), c.label);
           link.className = `nut ${profile.cv ? 'nut-vien' : ''}`;
           return link;
@@ -135,10 +136,11 @@ function renderCard(section, item) {
 }
 
 function renderRow(section, item) {
+  const when = item.when && h('p', { class: 'luc' }, item.when);
+  const title = item.title && h('h3', {}, item.title);
   return h('article', { class: 'dong' },
     h('div', { class: 'dong-chu' },
-      item.when && h('p', { class: 'luc' }, item.when),
-      item.title && h('h3', {}, item.title),
+      section.layout === 'moc' ? [when, title] : [title, when],
       item.caption && h('p', { class: 'chu-thich' }, item.caption)),
     item.images.length > 0 && pictureButton(item.images, 0, item.title),
     eyeButton(section, item));

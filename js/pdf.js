@@ -100,36 +100,14 @@ function linkLines(links, files) {
   }];
 }
 
-async function itemToPdf(item, { full }) {
-  const [cover, ...rest] = item.images;
-  const coverImage = cover && await embedImage(cover, 1400);
-  const extra = full ? (await Promise.all(rest.map((image) => embedImage(image, 900)))) : [];
-  const head = [
-    item.when && { text: safe(item.when), color: SOFT, bold: true, fontSize: 9.5, margin: [0, 0, 0, 2] },
-    { text: safe(item.title) || ' ', style: 'h2' },
-    item.caption && { text: safe(item.caption), margin: [0, 0, 0, 4], lineHeight: 1.3 },
-  ].filter(Boolean);
-  const body = full ? bodyToPdf(item.body) : [];
-  const links = linkLines(item.links, item.files);
+const TIME = 122; // cột thời gian của dòng thời gian
 
-  const blocks = [];
-  if (coverImage) {
-    const wide = coverImage.w / coverImage.h > 2.2;
-    if (wide) blocks.push({ ...fit(coverImage, INNER, 230), margin: [0, 0, 0, 8] }, ...head);
-    else {
-      const picture = fit(coverImage, 200, 210);
-      // Đoạn ngắn đứng cạnh hình; đoạn dài chạy hết bề ngang bên dưới.
-      const beside = item.body.length < 420 || !full;
-      blocks.push({ columns: [{ width: picture.width, stack: [picture] }, { width: '*', stack: beside ? [...head, ...body, ...links] : head }], columnGap: 16, margin: [0, 0, 0, 8] });
-      if (beside) { body.length = 0; links.length = 0; }
-    }
-  } else blocks.push(...head);
-  blocks.push(...body);
-
-  const pictures = extra.map((image, i) => image && { image, note: rest[i].note }).filter(Boolean);
-  const cell = (INNER - 24) / 3;
+/** Lưới hình nhỏ, mỗi hàng 3 hình, không cắt hàng giữa hai trang. */
+function pictureGrid(pictures, inner) {
+  const cell = (inner - 24) / 3;
+  const rows = [];
   for (let i = 0; i < pictures.length; i += 3) {
-    blocks.push({
+    rows.push({
       unbreakable: true, margin: [0, 4, 0, 6],
       stack: [{
         columnGap: 12,
@@ -142,8 +120,49 @@ async function itemToPdf(item, { full }) {
       }],
     });
   }
-  blocks.push(...links);
-  return { unbreakable: true, stack: blocks };
+  return rows;
+}
+
+async function itemToPdf(item, layout, { full }) {
+  const [cover, ...rest] = item.images;
+  const picture = cover && await embedImage(cover, 1400);
+  const extra = full ? await Promise.all(rest.map((image) => embedImage(image, 900))) : [];
+  const pictures = extra.map((image, i) => image && { image, note: rest[i].note }).filter(Boolean);
+
+  const when = item.when && { text: safe(item.when), color: SOFT, bold: true, fontSize: 9.5, margin: [0, 0, 0, 2] };
+  const title = item.title && { text: safe(item.title), style: 'h2' };
+  const caption = item.caption && { text: safe(item.caption), margin: [0, 0, 0, 4], lineHeight: 1.3 };
+  const body = full ? bodyToPdf(item.body) : [];
+  const links = linkLines(item.links, item.files);
+  const blocks = [];
+
+  if (layout === 'moc') {
+    const inner = INNER - TIME - 14;
+    blocks.push({
+      columnGap: 14,
+      columns: [
+        { width: TIME, stack: [when ? { ...when, margin: [0, 2.5, 0, 0] } : ''] },
+        { width: '*', stack: [title, caption, picture && { ...fit(picture, inner, 200), margin: [0, 4, 0, 6] }, ...body, ...pictureGrid(pictures, inner), ...links].filter(Boolean) },
+      ],
+    });
+  } else {
+    const head = (layout === 'ds' ? [title, when, caption] : [when, title, caption]).filter(Boolean);
+    if (picture && picture.w / picture.h > 2.2) blocks.push({ ...fit(picture, INNER, 230), margin: [0, 0, 0, 8] }, ...head, ...body);
+    else if (picture) {
+      // Phần đầu của toàn văn đứng cạnh hình cho đỡ tốn giấy, phần còn lại chạy hết bề ngang.
+      const next = body.findIndex((block, i) => i > 0 && block.style === 'h3');
+      const lead = body.splice(0, next < 0 ? body.length : next);
+      const length = JSON.stringify(lead.map((b) => b.text || b.ul || b.ol)).replace(/"[a-z]\w*":/gi, '').length;
+      const beside = next < 0 ? length < 700 : length < 560;
+      const shown = fit(picture, 190, 200);
+      blocks.push({ columns: [{ width: shown.width, stack: [shown] }, { width: '*', stack: beside ? [...head, ...lead] : head }], columnGap: 16, margin: [0, 0, 0, 6] });
+      blocks.push(...(beside ? body : [...lead, ...body]));
+    } else blocks.push(...head, ...body);
+    blocks.push(...pictureGrid(pictures, INNER), ...links);
+  }
+  // Đường cấn mở đầu mỗi nội dung, nằm chung khối để không rơi lại cuối trang trước.
+  const [below, after] = { the: [12, 14], ds: [8, 8], moc: [6, 4] }[layout];
+  return { unbreakable: true, stack: [crease([0, 0, 0, below]), ...blocks], margin: [0, 0, 0, after] };
 }
 
 const crease = (margin) => ({ canvas: [{ type: 'line', x1: 0, y1: 0, x2: INNER, y2: 0, lineWidth: 0.8, dash: { length: 5, space: 4 }, lineColor: '#9a9a9a' }], margin });
@@ -152,11 +171,11 @@ async function sectionToPdf(section, options, first) {
   const items = [];
   for (const item of section.items) {
     options.onStep?.();
-    items.push(await itemToPdf(item, options));
+    items.push(await itemToPdf(item, section.layout, options));
   }
   return [
     { text: safe(section.title), style: 'h1', tocItem: options.toc, tocMargin: [0, 3, 0, 3], pageBreak: first ? undefined : 'before' },
-    ...items.flatMap((item, i) => [...(i ? [crease([0, 12, 0, 12])] : []), item]),
+    ...items,
   ];
 }
 
@@ -228,7 +247,7 @@ export async function buildPdf(data, { sectionIds, full = true, cover = true, on
       margin: [PAGE.margin, 16, PAGE.margin, 0], fontSize: 8.5, color: SOFT,
       columns: [
         { text: [`${name}${data.profile.headline ? `, ${safe(data.profile.headline)}` : ''}`], width: '*' },
-        site && { text: safe(prettyUrl(site)), link: site, width: 'auto', color: LINK },
+        site && { text: safe(prettyUrl(site)), link: site, width: 'auto', noWrap: true, color: LINK },
         { text: `${page}/${pages}`, width: 34, alignment: 'right' },
       ].filter(Boolean),
       columnGap: 12,
