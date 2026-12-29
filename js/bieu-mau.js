@@ -23,14 +23,33 @@ export function field({ label, value = '', key, onInput, hint, type = 'text', pl
   const box = h('div', { class: `o-khung ${className}` },
     h('label', { for: id }, h('span', {}, label), counter), control, note);
   box.control = control;
-  if (rows) queueMicrotask(grow);
+  if (rows) { control.style.setProperty('--dong', rows); queueMicrotask(grow); }
   return box;
 }
 
+// Trình duyệt mới tự giãn ô theo chữ (field-sizing trong tao.css); trình duyệt cũ thì tính ở đây.
+const SELF_GROWING = window.CSS?.supports?.('field-sizing', 'content');
+
 export function autoGrow(area) {
-  if (!area.isConnected) return;
+  if (SELF_GROWING || !area.isConnected) return;
+  // Thu ô lại để đo có thể làm khung cuộn nhảy lên, nên nhớ chỗ rồi trả lại.
+  const places = [area.closest('.tam-than'), area.closest('.ban-soan'), document.scrollingElement].filter(Boolean).map((el) => [el, el.scrollTop]);
   area.style.height = 'auto';
   area.style.height = `${area.scrollHeight + 3}px`;
+  places.forEach(([el, top]) => { if (el.scrollTop !== top) el.scrollTop = top; });
+}
+
+// Đang gõ dở một chữ (bộ gõ tiếng Việt trên điện thoại) mà vẽ lại ô thì mất chữ: đợi gõ xong mới vẽ.
+let composing = false;
+const waiting = new Set();
+const flush = () => { composing = false; const jobs = [...waiting]; waiting.clear(); setTimeout(() => jobs.forEach((job) => job())); };
+document.addEventListener('compositionstart', () => { composing = true; });
+document.addEventListener('compositionend', flush);
+document.addEventListener('focusout', flush);
+
+export function whenNotTyping(job) {
+  if (composing && document.activeElement?.matches('input, textarea')) waiting.add(job);
+  else job();
 }
 
 /** Công tắc bật tắt. */
@@ -66,6 +85,7 @@ export function redraw(root, render) {
   const range = key && 'selectionStart' in active ? [active.selectionStart, active.selectionEnd] : null;
   const top = root.scrollTop;
   render();
+  root.querySelectorAll('textarea').forEach(autoGrow);
   root.scrollTop = top;
   if (!key) return;
   const next = root.querySelector(`[data-khoa="${CSS.escape(key)}"]`);
@@ -223,6 +243,7 @@ export function richArea({ value, key, onInput, placeholder, onLink, tools = [] 
     area.value = append && now ? `${now}\n\n${text}` : text;
     changed();
   };
+  area.style.setProperty('--dong', 8);
   queueMicrotask(() => autoGrow(area));
   return box;
 }

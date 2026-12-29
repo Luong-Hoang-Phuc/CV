@@ -342,8 +342,10 @@ if (PREVIEW) {
   window.addEventListener('message', (event) => {
     if (event.origin !== location.origin || event.source !== window.parent || event.data?.type !== 'xem-thu') return;
     const y = window.scrollY;
-    render(event.data.data);
-    window.scrollTo({ top: y, behavior: 'instant' });
+    if (event.data.data) render(event.data.data);
+    const target = event.data.toi !== undefined && document.getElementById(`muc-${event.data.toi}`);
+    if (target) target.scrollIntoView({ behavior: 'instant' });
+    else window.scrollTo({ top: event.data.toi === undefined ? y : 0, behavior: 'instant' });
   });
   window.parent.postMessage({ type: 'xem-thu-san-sang' }, location.origin);
 } else start();

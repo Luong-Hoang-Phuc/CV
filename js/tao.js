@@ -6,7 +6,7 @@ import { Uploads } from './tai-len.js';
 import {
   PROFILE_PARTS, THEMES, newFact, newLink, newSection, normalize, publicCopy, checklist, setCheck, reminders, contrast, usedPaths, countSentences,
 } from './du-lieu.js';
-import { field, toggle, iconButton, button, pickFiles, redraw, sortable, reorder } from './bieu-mau.js';
+import { field, iconButton, button, pickFiles, redraw, sortable, reorder, whenNotTyping } from './bieu-mau.js';
 import { sectionPane, openItem, addFiles, addLinks, addText, parseLinks, findSection, findItem, jobRow, pasteRich } from './soan-muc.js';
 import { isImage, storeImage, storeFile } from './nap.js';
 import { htmlToText } from './van-ban.js';
@@ -26,6 +26,8 @@ const app = {
   store: null, draft: null, uploads: new Uploads(), openItemId: null,
   drawItem() {}, drawPane, goHome, goTo, undo, redo, importBackup,
   scroller: () => (narrow.matches ? document.scrollingElement : ui.pane),
+  /** Dòng trạng thái lưu, bấm vào để lưu ngay. */
+  statusLine: () => h('button', { class: `luu ${app.draft.status === 'loi' ? 'luu-loi' : ''}`, type: 'button', onclick: () => app.draft.save() }, app.draft.statusText),
 };
 
 // --- Đăng nhập ---------------------------------------------------------------------------
@@ -84,9 +86,10 @@ function loginAgain() {
   loginAgain.layer = sheet({
     title: 'Đăng nhập lại', className: 'tam-nho',
     body: [h('p', { class: 'goi-y' }, 'Phiên đăng nhập đã hết hạn. Nội dung đang soạn vẫn còn trên máy này.'),
-      loginForm({ onDone: async () => { await closeLayer(loginAgain.layer); app.draft.save(); } })],
+      loginForm({ email: app.email, onDone: async () => { await closeLayer(loginAgain.layer); app.draft.save(); } })],
     onClose: () => { loginAgain.layer = null; },
   });
+  $('input[type=password]', loginAgain.layer.dialog).focus();
 }
 
 function askNewPassword() {
@@ -133,6 +136,7 @@ async function enter() {
       return;
     }
     rows = await store.load();
+    app.email = (await store.session())?.user.email;
   } catch (error) {
     if (error.code === 'het-phien') { await store.signOut(); showLogin(); return; }
     plain('Chưa mở được bản nháp', error.message, button('Thử lại', () => location.reload()),
@@ -143,7 +147,8 @@ async function enter() {
   app.draft = draft;
   buildShell();
   draft.subscribe(onDraftEvent);
-  app.uploads.subscribe((target) => { if (target === 'anh' || target === 'cv' || !app.openItemId) drawPane(); });
+  app.uploads.subscribe((target) => { if (target === 'anh' || target === 'cv' || !app.openItemId) whenNotTyping(drawPane); });
+  app.uploads.onError = (error) => { if (error.code === 'het-phien') loginAgain(); };
   const wanted = location.hash.slice(1);
   current = paneExists(wanted) ? wanted : narrow.matches ? '' : 'anh';
   if (current && narrow.matches) { const id = current; current = ''; history.replaceState(null, '', location.pathname); goTo(id); } else show();
@@ -157,7 +162,13 @@ function restoreLeftover(server) {
   if (saved.rev === draft.rev) {
     draft.replace('Lấy lại phần chưa lưu', saved.data);
     toast('Đã lấy lại phần chưa kịp lưu lần trước.', { action: 'Bỏ', onAction: undo });
-  } else askConflict(server, () => draft.replace('Lấy bản trên máy này', saved.data), () => draft.clearBackup());
+  } else {
+    askConflict(server, () => draft.replace('Lấy bản trên máy này', saved.data), () => {
+      draft.pushStep({ label: 'Bỏ bản chưa lưu', text: JSON.stringify(normalize(saved.data)) });
+      draft.clearBackup();
+      drawBar();
+    });
+  }
 }
 
 function askConflict(server, keepMine, takeServer) {
@@ -185,12 +196,20 @@ function onDraftEvent(event) {
     else if (code === 'xung-dot') {
       const server = draft.serverDraft;
       askConflict(server, () => { draft.pushStep({ label: 'Ghi đè bản ở nơi khác', text: JSON.stringify(normalize(server?.data)) }); draft.keepMine(server); }, () => draft.takeServer(server));
-    } else if (code === 'mang') retrySoon();
-    else toast(message, { tone: 'loi' });
+    } else if (code === 'mang') {
+      if (!app.offline) toast('Mất mạng. Phần đang soạn vẫn giữ trên máy này và tự lưu khi có mạng lại.', { tone: 'loi' });
+      app.offline = true;
+      retrySoon();
+    } else toast(message, { tone: 'loi' });
   }
+  if (draft.status === 'da-luu') app.offline = false;
   drawBar();
-  if (event.type !== 'trang-thai') drawNav();
+  if (event.type !== 'trang-thai') refreshSoon();
 }
+
+/** Danh sách mục và chấm "có thay đổi chưa đăng": gõ phím nào cũng tính lại thì phí, nên gom lại. */
+const refreshSoon = debounce(() => { drawNav(); drawDot(); }, 200);
+const drawDot = () => root.classList.toggle('co-moi', app.draft.unpublished);
 
 const retrySoon = debounce(() => { if (app.draft.unsaved) app.draft.save(); }, 12000);
 window.addEventListener('online', () => { if (app.draft?.unsaved) app.draft.save(); });
@@ -204,7 +223,7 @@ window.addEventListener('beforeunload', (event) => {
 // --- Khung trang ------------------------------------------------------------------------------
 
 function buildShell() {
-  const status = h('button', { class: 'luu', type: 'button', onclick: () => app.draft.save() });
+  const status = app.statusLine();
   ui = {
     back: iconButton('trai', 'Về danh sách mục', goHome, { className: 'nut-ve' }),
     title: h('p', { class: 'thanh-ten' }),
@@ -231,6 +250,7 @@ function buildShell() {
     h('div', { class: 'thanh-duoi' }, actions()));
   drawBar();
   drawNav();
+  drawDot();
   syncSide();
 }
 
@@ -239,11 +259,11 @@ function drawBar() {
   const { draft } = app;
   ui.undo.disabled = !draft.undoSteps.length;
   ui.redo.disabled = !draft.redoSteps.length;
-  const text = { 'da-luu': 'Đã lưu nháp', 'cho-luu': 'Đang lưu…', 'dang-luu': 'Đang lưu…', loi: draft.error?.code === 'mang' ? 'Mất mạng, chưa lưu. Bấm để thử lại' : 'Chưa lưu được. Bấm để thử lại' }[draft.status];
-  ui.status.textContent = text;
-  ui.status.classList.toggle('luu-loi', draft.status === 'loi');
+  document.querySelectorAll('.luu').forEach((el) => {
+    el.textContent = draft.statusText;
+    el.classList.toggle('luu-loi', draft.status === 'loi');
+  });
   ui.title.textContent = current && narrow.matches ? paneTitle(current) : 'Trang tạo portfolio';
-  root.classList.toggle('co-moi', draft.unpublished);
 }
 
 function paneTitle(id) {
@@ -255,8 +275,9 @@ function goTo(id) {
   current = id;
   if (narrow.matches && !paneLayer) {
     paneLayer = openLayer({ hash: id, onClose: () => { paneLayer = null; if (narrow.matches) { current = ''; show(); } } });
-  } else history.replaceState(history.state, '', `#${id}`);
+  } else if (location.hash.slice(1) !== id) history.pushState(history.state, '', `#${id}`);
   show();
+  ui.preview?.show(id);
   if (narrow.matches) window.scrollTo({ top: 0, behavior: 'instant' });
   else ui.pane.scrollTop = 0;
 }
@@ -284,6 +305,14 @@ function drawPane() {
   redraw(ui.pane, () => ui.pane.replaceChildren(h('div', { class: 'to' }, content)));
   drawNav();
 }
+
+// Máy tính: nút Back của trình duyệt quay về mục vừa mở trước đó.
+window.addEventListener('popstate', () => {
+  const id = location.hash.slice(1);
+  if (!ui || narrow.matches || id === current || !paneExists(id)) return;
+  current = id;
+  show();
+});
 
 narrow.addEventListener('change', () => { if (ui) { if (!narrow.matches && !current) current = 'anh'; show(); } });
 roomy.addEventListener('change', () => { if (ui) syncSide(); });
@@ -502,7 +531,7 @@ function checkList({ leave = () => Promise.resolve() } = {}) {
   const list = h('ol', { class: 'kt' }, checklist(draft.data).map((row) => {
     const tick = row.tick && h('input', { type: 'checkbox', checked: row.ok, 'aria-label': `Đã kiểm tra: ${row.text}`, onchange: (e) => app.draft.change(e.target.checked ? 'Đánh dấu đã kiểm tra' : 'Bỏ dấu kiểm tra', (d) => setCheck(d, row.id, e.target.checked)) });
     const text = [h('span', {}, row.text), row.note && h('small', {}, row.note)];
-    return h('li', { class: row.ok ? 'dat' : 'chua' },
+    return h('li', { class: row.ok ? 'dat' : 'chua', dataset: { dong: row.id } },
       row.tick ? h('label', { class: 'kt-chu' }, tick, h('span', {}, text)) : h('div', { class: 'kt-chu' }, h('i', { 'aria-hidden': 'true' }, icon(row.ok ? 'dung' : 'luuY')), h('span', {}, text)),
       h('div', { class: 'kt-nut' }, row.action ? helpers[row.action]() : row.pane && !row.ok && button('Sửa', () => fix(row), { className: 'nut-vien nut-nho' })));
   }));
@@ -535,26 +564,32 @@ function openPublish() {
   const { draft } = app;
   const go = button('Đăng lên trang xem', publish, { className: 'nut-dang' });
   const later = button('Để sau', () => closeLayer(layer), { className: 'nut-vien' });
-  const draw = () => {
-    const ready = checklist(draft.data).every((row) => row.ok || !row.required);
-    go.disabled = !ready || app.uploads.busy;
-    redraw(layer.body, () => layer.body.replaceChildren(...[
-      h('p', { class: 'goi-y' }, draft.published ? 'Kiểm tra theo mục 6.6 của Sổ tay, rồi cập nhật trang xem.' : 'Kiểm tra theo mục 6.6 của Sổ tay, rồi đăng lần đầu.'),
-      app.uploads.busy && h('p', { class: 'loi-nhan' }, 'Đang tải tệp lên. Đợi xong rồi đăng.'),
-      checkList({ leave: () => closeLayer(layer) }),
-      !ready && h('p', { class: 'loi-nhan' }, 'Dòng 4 bắt buộc: đánh dấu đã ẩn thông tin khách hàng thì mới đăng được.'),
-    ].flat().filter(Boolean)));
-  };
-  const stops = [draft.subscribe((e) => { if (e.type !== 'trang-thai') draw(); }), app.uploads.subscribe(draw)];
+  const required = () => checklist(draft.data).find((row) => row.required && !row.ok);
+  const draw = () => redraw(layer.body, () => layer.body.replaceChildren(...[
+    h('p', { class: 'goi-y' }, `Kiểm tra theo mục 6.6 của Sổ tay, rồi ${draft.published ? 'cập nhật trang xem' : 'đăng lần đầu'}. Dòng 4 bắt buộc, các dòng khác nên đủ.`),
+    checkList({ leave: () => closeLayer(layer) }),
+  ].flat().filter(Boolean)));
+  const stops = [draft.subscribe((e) => { if (e.type !== 'trang-thai') draw(); })];
   const layer = sheet({ title: 'Kiểm tra trước khi đăng', body: '', className: 'tam-dang', footer: [later, go], onClose: () => { stops.forEach((s) => s()); drawPane(); } });
   draw();
 
   async function publish() {
+    if (app.uploads.busy) { toast('Đang tải tệp lên. Đợi xong rồi bấm lại.'); return; }
+    const row = required();
+    if (row) {
+      const line = $(`[data-dong="${row.id}"]`, layer.body);
+      line.classList.add('can-xem');
+      $('small', line).textContent = 'Xem lại từng hình, tệp, link rồi đánh dấu ô này, sau đó bấm Đăng.';
+      line.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      $('input', line).focus({ preventScroll: true });
+      return;
+    }
     go.disabled = true;
     go.textContent = 'Đang đăng…';
     try {
       await draft.publish();
     } catch (error) {
+      if (error?.code === 'het-phien') loginAgain();
       toast(error?.message || 'Chưa đăng được.', { tone: 'loi' });
       go.disabled = false;
       go.textContent = 'Đăng lên trang xem';
@@ -576,7 +611,9 @@ function openPublish() {
 function createPreview() {
   const frame = h('iframe', { src: 'index.html?xemthu', title: 'Trang xem, bản nháp' });
   let ready = false;
-  const send = () => { if (ready) frame.contentWindow?.postMessage({ type: 'xem-thu', data: app.draft.data }, location.origin); };
+  let target = findSection(app.draft.data, current) ? current : undefined;
+  const post = (message) => { if (ready) frame.contentWindow?.postMessage({ type: 'xem-thu', ...message }, location.origin); };
+  const send = () => { post({ data: app.draft.data, toi: target }); target = undefined; };
   const listen = (event) => {
     if (event.source !== frame.contentWindow || event.origin !== location.origin || event.data?.type !== 'xem-thu-san-sang') return;
     ready = true;
@@ -585,7 +622,9 @@ function createPreview() {
   window.addEventListener('message', listen);
   const soon = debounce(send, 400);
   const stop = app.draft.subscribe((event) => { if (event.type !== 'trang-thai') soon(); });
-  return { frame, stop: () => { stop(); soon.cancel(); window.removeEventListener('message', listen); } };
+  /** Cuộn trang xem thử tới mục đang soạn. */
+  const show = (id) => { soon.cancel(); target = findSection(app.draft.data, id) ? id : ''; send(); };
+  return { frame, show, stop: () => { stop(); soon.cancel(); window.removeEventListener('message', listen); } };
 }
 
 function openPreview() {
@@ -810,6 +849,9 @@ document.addEventListener('keydown', (event) => {
   if (key === 'z') { event.preventDefault(); if (event.shiftKey) redo(); else undo(); }
   if (key === 'y') { event.preventDefault(); redo(); }
 });
+
+// Hình và nút trong trang không kéo đi được, tránh vô ý thả thành hình mới.
+document.addEventListener('dragstart', (event) => { if (event.target.closest?.('img, a, button')) event.preventDefault(); });
 
 /** Hình, tệp, link, chữ thả hoặc dán vào sẽ đi đâu. */
 function dropPlace() {

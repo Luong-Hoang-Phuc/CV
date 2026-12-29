@@ -151,8 +151,11 @@ export function openLayer({ dialog = null, hash = '', onClose } = {}) {
     dialog.addEventListener('close', () => {
       if (layers.includes(layer)) closeLayer(layer);
     });
+    // Chỉ đóng khi cả nhấn lẫn thả đều ở ngoài khung: bôi đen chữ rồi thả tay ra ngoài thì không đóng.
+    let outside = false;
+    dialog.addEventListener('pointerdown', (event) => { outside = event.target === dialog; });
     dialog.addEventListener('click', (event) => {
-      if (event.target === dialog) closeLayer(layer);
+      if (event.target === dialog && outside) closeLayer(layer);
     });
   }
   syncScrollLock();
@@ -230,7 +233,9 @@ export function toast(message, { action, onAction, tone = '', time } = {}) {
   const el = h('div', { class: `bao ${tone && `bao-${tone}`}`, role: tone === 'loi' ? 'alert' : 'status' },
     h('span', {}, message),
     action && h('button', { type: 'button', onclick: () => { el.remove(); onAction(); } }, action));
-  (topLayer()?.dialog || document.body).append(el);
+  // Trong hộp thoại thì nằm ngay trên hàng nút, không che nút.
+  const dialog = topLayer()?.dialog;
+  (dialog?.querySelector('.tam-cuoi') || dialog || document.body).append(el);
   toastTimer = setTimeout(() => el.remove(), time || (action ? 8000 : tone === 'loi' ? 9000 : 3500));
 }
 

@@ -74,6 +74,12 @@ export async function openStore() {
   await loadScript('thu-vien/supabase.js');
   const client = window.supabase.createClient(BASE, KEY, { auth: { storageKey: 'cv-portfolio:phien' } });
   const table = () => client.from('portfolio');
+  // Đã đăng xuất ở thẻ khác hoặc phiên hết hạn hẳn thì báo ngay, không ghi với quyền người lạ.
+  const needSession = async () => {
+    const { session } = check(await client.auth.getSession());
+    if (!session) throw new StoreError('Phiên đăng nhập đã hết hạn.', 'het-phien');
+    return session;
+  };
 
   return {
     onAuth: (handler) => client.auth.onAuthStateChange((event, session) => setTimeout(() => handler(event, session), 0)),
@@ -92,6 +98,7 @@ export async function openStore() {
 
     /** Lưu bản nháp. Nếu bản trên máy chủ đã bị sửa ở nơi khác thì báo mã `xung-dot`, không ghi đè. */
     async saveDraft(data, rev) {
+      await needSession();
       const row = { data, rev: rev + 1, updated_at: new Date().toISOString() };
       const query = rev === 0
         ? table().insert({ id: 'nhap', ...row }).select('rev')
@@ -105,6 +112,7 @@ export async function openStore() {
     },
 
     async publish(data) {
+      await needSession();
       const row = { id: 'cong-khai', data: publicCopy(data), updated_at: new Date().toISOString() };
       check(await table().upsert(row).select('id'));
       return row;
@@ -112,12 +120,12 @@ export async function openStore() {
 
     /** Tạm gỡ trang xem: người xem thấy lời báo đang cập nhật. */
     async unpublish() {
+      await needSession();
       check(await table().upsert({ id: 'cong-khai', data: { v: 1, off: true }, updated_at: new Date().toISOString() }).select('id'));
     },
 
     async upload(path, blob, onProgress) {
-      const { session } = check(await client.auth.getSession());
-      if (!session) throw new StoreError('Phiên đăng nhập đã hết hạn.', 'het-phien');
+      const session = await needSession();
       return new Promise((resolve, reject) => {
         const request = new XMLHttpRequest();
         request.open('POST', `${BASE}/storage/v1/object/${BUCKET}/${encodePath(path)}`);
@@ -158,6 +166,7 @@ export async function openStore() {
     },
 
     async removeFiles(paths) {
+      await needSession();
       for (let i = 0; i < paths.length; i += 100) {
         check(await client.storage.from(BUCKET).remove(paths.slice(i, i + 100)));
       }

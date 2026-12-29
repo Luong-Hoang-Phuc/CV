@@ -123,35 +123,46 @@ export async function pdfToImages(store, blob, { from = 1, to = 1, onPage } = {}
   }
 }
 
+const READ_PAGES = 40;
+
+/** Các dòng chữ của một trang PDF: { text, gap: khoảng cách tới dòng sau, height: cỡ chữ }. */
+async function pdfLines(page) {
+  const lines = [];
+  let line = '', lastY = null, height = 0;
+  const push = (gap) => { if (line.trim()) lines.push({ text: line.trim(), gap, height }); line = ''; height = 0; };
+  for (const item of (await page.getTextContent()).items) {
+    const y = item.transform[5];
+    if (lastY !== null && item.str.trim() && Math.abs(y - lastY) > 2) push(Math.abs(y - lastY));
+    line += item.str;
+    if (item.str.trim()) { lastY = y; height = Math.max(height, item.height); }
+  }
+  push(Infinity);
+  return lines;
+}
+
 async function pdfText(blob) {
   const pdf = await openPdf(await blob.arrayBuffer());
   try {
+    const pages = [];
+    for (let n = 1; n <= Math.min(pdf.numPages, READ_PAGES); n++) pages.push(await pdfLines(await pdf.getPage(n)));
+    // Cỡ chữ phổ biến nhất là chữ thân bài; dòng ngắn có cỡ lớn hơn hẳn là tiêu đề.
+    const amount = new Map();
+    for (const { text, height } of pages.flat()) amount.set(Math.round(height), (amount.get(Math.round(height)) || 0) + text.length);
+    const normal = [...amount].sort((x, y) => y[1] - x[1])[0]?.[0] || 0;
     const paragraphs = [];
-    for (let n = 1; n <= Math.min(pdf.numPages, 40); n++) {
-      const { items } = await (await pdf.getPage(n)).getTextContent();
-      let line = '', lastY = null, lastHeight = 0;
-      const lines = [];
-      for (const item of items) {
-        const y = item.transform[5];
-        if (lastY !== null && Math.abs(y - lastY) > 2) {
-          lines.push({ text: line.trim(), gap: Math.abs(y - lastY), height: lastHeight });
-          line = '';
-        }
-        line += item.str;
-        if (item.str.trim()) { lastY = y; lastHeight = item.height || lastHeight; }
+    for (const lines of pages) {
+      let paragraph = '', previous = null;
+      const close = () => { if (paragraph) paragraphs.push(paragraph); paragraph = ''; };
+      for (const line of lines) {
+        const heading = line.height > normal * 1.2 && line.text.length < 120;
+        const sameKind = previous && Math.abs(previous.height - line.height) <= line.height * 0.12;
+        if (previous && (!sameKind || previous.gap > Math.max(previous.height, line.height) * 1.9 || /^([-•+–]|\d{1,2}[.)])\s/.test(line.text))) close();
+        paragraph += paragraph ? ` ${line.text}` : `${heading ? '## ' : ''}${line.text}`;
+        previous = line;
       }
-      lines.push({ text: line.trim(), gap: 0, height: lastHeight });
-      let paragraph = '';
-      for (const { text, gap, height } of lines) {
-        if (!text) continue;
-        const startsItem = /^([-•+–]|\d{1,2}[.)])\s/.test(text);
-        if (startsItem && paragraph) { paragraphs.push(paragraph); paragraph = ''; }
-        paragraph += (paragraph ? ' ' : '') + text;
-        if (gap > height * 1.9) { paragraphs.push(paragraph); paragraph = ''; }
-      }
-      if (paragraph) paragraphs.push(paragraph);
+      close();
     }
-    return paragraphs.map((p) => p.replace(/^[•–+]\s/, '- ').replace(/\s+/g, ' ')).join('\n\n').normalize('NFC');
+    return paragraphs.map((p) => p.replace(/^[•–+]\s/, '- ').replace(/\s+/g, ' ')).join('\n\n').replace(/^(- .*)\n\n(?=- )/gm, '$1\n').normalize('NFC');
   } finally {
     pdf.destroy();
   }

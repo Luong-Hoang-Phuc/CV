@@ -59,6 +59,7 @@ export class Uploads {
       console.error(error);
       job.state = 'hong';
       job.error = error.message || 'Không tải lên được.';
+      this.onError?.(error);
       this.emit(job.target);
     }
     this.running--;

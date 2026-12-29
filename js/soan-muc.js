@@ -1,6 +1,6 @@
 // Soạn một mục: danh sách nội dung, thêm từ hình, tệp, link, chữ, và khung sửa từng nội dung.
 import { h, icon, uid, sheet, closeLayer, toast, safeUrl, formatSize, hostOf } from './chung.js';
-import { field, toggle, iconButton, button, pickFiles, redraw, sortable, reorder, move, richArea } from './bieu-mau.js';
+import { field, toggle, iconButton, button, pickFiles, redraw, sortable, reorder, move, richArea, whenNotTyping } from './bieu-mau.js';
 import { LAYOUTS, guideOf, newItem, newLink, carStatus, sortedByTime, hasReminder, itemHasContent } from './du-lieu.js';
 import { renderText, htmlToText } from './van-ban.js';
 import { fileUrl } from './kho.js';
@@ -171,7 +171,7 @@ export function askLinks({ title = 'Thêm link', label = '', single = false } = 
     let links = null;
     const status = h('p', { class: 'o-goi-y', 'aria-live': 'polite' });
     const go = button('Thêm', () => submit(), { disabled: true });
-    const name = field({ label: 'Chữ hiện ra (không bắt buộc)', value: label, onInput: () => {}, placeholder: 'Ví dụ: Video vận hành máy in' });
+    const name = field({ label: 'Tên link (không bắt buộc)', value: label, onInput: () => {}, placeholder: 'Ví dụ: Video vận hành máy in' });
     const address = field({
       label: single ? 'Link' : 'Link, mỗi dòng một link', rows: single ? undefined : 2, type: 'url', inputmode: 'url', placeholder: 'https://',
       onInput: (value) => {
@@ -239,7 +239,7 @@ export function pasteRich(area) {
 
 const thumbOf = (item) => {
   const image = item.images[0];
-  if (image) return h('img', { class: 'hang-hinh', src: fileUrl(image, { thumb: true }), alt: '', loading: 'lazy' });
+  if (image) return h('img', { class: 'hang-hinh', src: fileUrl(image, { thumb: true }), alt: '', decoding: 'sync' });
   const kind = item.files.length ? 'tep' : item.links.length ? 'link' : 'chu';
   return h('span', { class: 'hang-hinh hang-khong' }, icon(kind));
 };
@@ -353,7 +353,7 @@ function pictureTile(app, itemId, image, index, images) {
   const zoom = () => openZoom(images.map((img) => ({ full: fileUrl(img), thumb: img.path ? fileUrl(img, { thumb: true }) : '', w: img.w, h: img.h, note: img.note })), index);
   return h('div', { class: 'hinh-o' },
     h('button', { class: 'hinh-xem', type: 'button', 'aria-label': 'Phóng to hình', onclick: zoom },
-      h('img', { src: fileUrl(image, { thumb: true }), alt: '', loading: 'lazy' }), index === 0 && h('span', { class: 'hinh-bia' }, 'Hình bìa')),
+      h('img', { src: fileUrl(image, { thumb: true }), alt: '', decoding: 'sync' }), index === 0 && h('span', { class: 'hinh-bia' }, 'Hình bìa')),
     h('input', { class: 'o', type: 'text', value: image.note, placeholder: 'Ghi chú hình', 'aria-label': 'Ghi chú hình', lang: 'vi', dataset: { khoa: `ghi-${image.id}` },
       oninput: (e) => change('Sửa ghi chú hình', (it) => { const img = it.images.find((x) => x.id === image.id); if (img) img.note = e.target.value.normalize('NFC'); }, { key: `ghi-${image.id}` }) }),
     h('div', { class: 'hinh-nut' },
@@ -380,7 +380,7 @@ function linkRow(app, itemId, link) {
   return h('div', { class: 'link-hang' },
     h('div', { class: 'link-o' },
       h('input', { class: 'o', type: 'url', inputmode: 'url', value: link.url, placeholder: 'https://', 'aria-label': 'Địa chỉ link', autocomplete: 'off', dataset: { khoa: `url-${link.id}` }, oninput: (e) => { change('url', e.target.value); describe(e.target.value); } }),
-      h('input', { class: 'o', type: 'text', value: link.label, placeholder: 'Chữ hiện ra', 'aria-label': 'Chữ hiện ra của link', lang: 'vi', dataset: { khoa: `nhan-${link.id}` }, oninput: (e) => change('label', e.target.value.normalize('NFC')) }),
+      h('input', { class: 'o', type: 'text', value: link.label, placeholder: 'Tên link', 'aria-label': 'Tên link', lang: 'vi', dataset: { khoa: `nhan-${link.id}` }, oninput: (e) => change('label', e.target.value.normalize('NFC')) }),
       note),
     iconButton('xoa', 'Bỏ link này', () => { editItem(app, itemId, 'Bỏ link', (it) => { it.links = it.links.filter((l) => l.id !== link.id); }); app.drawItem(); }));
 }
@@ -495,16 +495,10 @@ export function openItem(app, itemId) {
     redo.disabled = !app.draft.redoSteps.length;
   };
 
-  // Đang gõ dở một chữ (bàn phím điện thoại) thì đợi gõ xong mới vẽ lại.
-  let composing = false;
-  let waiting = false;
-  body.addEventListener('compositionstart', () => { composing = true; });
-  body.addEventListener('compositionend', () => { composing = false; if (waiting) { waiting = false; setTimeout(draw); } });
-
   const stops = [];
   const layer = sheet({
     title: `Sửa ${guideOf(sectionId).add}`, className: 'soan-tam', body,
-    footer: button('Xong', () => closeLayer(layer)),
+    footer: [app.statusLine(), button('Xong', () => closeLayer(layer))],
     onClose: () => {
       stops.forEach((stop) => stop());
       app.openItemId = null;
@@ -512,6 +506,7 @@ export function openItem(app, itemId) {
       const left = findItem(app.draft.data, itemId);
       if (left && !itemHasContent(left.item) && !left.item.when.trim() && !app.uploads.of(itemId).length) {
         app.draft.change('Bỏ nội dung trống', (data) => { const f = findItem(data, itemId); f.section.items.splice(f.index, 1); });
+        app.draft.dropCancelled();
       }
       app.drawPane();
     },
@@ -525,9 +520,7 @@ export function openItem(app, itemId) {
     if (event.type === 'thay') draw();
   }));
   stops.push(app.uploads.subscribe((target) => {
-    if (target !== itemId) return;
-    if (composing) waiting = true;
-    else draw();
+    if (target === itemId) whenNotTyping(app.drawItem);
   }));
   draw();
 }

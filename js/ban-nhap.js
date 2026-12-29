@@ -6,6 +6,8 @@ const LOCAL = 'cv-portfolio:nhap-chua-luu';
 const STEPS = 150;
 const text = (data) => JSON.stringify(normalize(data));
 
+const STATUS = { 'da-luu': 'Đã lưu nháp', 'cho-luu': 'Đang lưu…', 'dang-luu': 'Đang lưu…' };
+
 export class Draft {
   constructor(store, { draft, published }) {
     this.store = store;
@@ -34,6 +36,10 @@ export class Draft {
     this.status = status;
     this.error = error;
     this.emit({ type: 'trang-thai' });
+  }
+
+  get statusText() {
+    return STATUS[this.status] || `${this.error?.code === 'mang' ? 'Mất mạng, chưa lưu' : 'Chưa lưu được'}. Bấm để thử lại`;
   }
 
   get unsaved() { return this.version !== this.savedVersion; }
@@ -70,6 +76,12 @@ export class Draft {
   pushStep(step) {
     this.undoSteps.push(step);
     if (this.undoSteps.length > STEPS) this.undoSteps.shift();
+  }
+
+  /** Hai bước cuối triệt tiêu nhau (mở nội dung mới rồi bỏ trống) thì xóa cả hai khỏi danh sách hoàn tác. */
+  dropCancelled() {
+    if (this.undoSteps.at(-2)?.text === JSON.stringify(this.data)) this.undoSteps.splice(-2);
+    this.emit({ type: 'trang-thai' });
   }
 
   /** Thay cả bản nháp bằng bản khác; vẫn hoàn tác được. */
