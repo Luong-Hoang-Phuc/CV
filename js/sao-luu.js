@@ -1,6 +1,6 @@
 // Bản sao lưu: một tệp có đủ chữ, hình và tệp đính kèm, nạp lại được cả khi kho trên mạng không còn.
 import { h, sheet, closeLayer, confirmBox, toast, saveBlob } from './chung.js';
-import { normalize, usedPaths } from './du-lieu.js';
+import { mergeSections, normalize, usedPaths } from './du-lieu.js';
 import { fileUrl } from './kho.js';
 
 function progressSheet(title) {
@@ -67,10 +67,26 @@ async function restoreFiles(app, data, files) {
   return { failed, data: JSON.parse(text, (key, value) => ((key === 'path' || key === 'thumb') && moved.get(value)) || value) };
 }
 
+/** Tệp chỉ có vài mục: thêm vào portfolio đang soạn, không đụng tới phần còn lại. */
+async function importSections(app, raw) {
+  const incoming = normalize({ v: 2, sections: raw.muc }).sections.filter((s) => s.items.length);
+  if (!incoming.length) { toast('Tệp này không có nội dung nào.', { tone: 'loi' }); return; }
+  const { data, added, replaced } = mergeSections(app.draft.data, incoming);
+  const names = incoming.map((s) => `“${s.title}”`).join(', ');
+  if (replaced && !await confirmBox({
+    title: 'Thay chữ đã có?',
+    message: `Mục ${names} đang có ${replaced} nội dung khác với trong tệp. Chữ sẽ được thay, hình và tệp đã thêm vẫn giữ. Hoàn tác được.`,
+    ok: 'Thay chữ',
+  })) return;
+  app.draft.replace('Nạp từ tệp', data);
+  toast(`Đã đưa ${added + replaced || 'đủ'} nội dung vào mục ${names}. Xem lại rồi bấm Lưu.`, { action: 'Hoàn tác', onAction: app.undo });
+}
+
 /** Nạp bản sao lưu của trang này, hoặc dữ liệu xuất từ trang cũ (Firebase). */
 export async function importBackup(app, file) {
   let raw;
   try { raw = JSON.parse(await file.text()); } catch { raw = null; }
+  if (raw?.loai === 'cv-portfolio-muc' && Array.isArray(raw.muc)) { await importSections(app, raw); return; }
   const content = raw?.portfolioData || (raw?.loai === 'cv-portfolio' ? raw.data : raw);
   if (!content || typeof content !== 'object' || !(content.profile || content.personal || content.sections)) {
     toast('Tệp này không phải bản sao lưu portfolio.', { tone: 'loi' });

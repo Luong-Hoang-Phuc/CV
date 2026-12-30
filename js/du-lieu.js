@@ -230,6 +230,35 @@ export function normalize(raw) {
   return next;
 }
 
+const weekOf = (item) => +(/^\s*tuần\s*(\d+)/i.exec(item.when.normalize('NFC'))?.[1] || 0);
+
+/**
+ * Ghép vài mục trong tệp vào portfolio đang soạn, các mục khác giữ nguyên.
+ * Nội dung trùng id hoặc trùng tuần thì thay chữ, còn hình, link, tệp, icon đã thêm vẫn ở lại.
+ */
+export function mergeSections(current, incoming) {
+  const data = structuredClone(current);
+  let added = 0;
+  let replaced = 0;
+  for (const { items, ...section } of incoming) {
+    let target = data.sections.find((s) => s.id === section.id);
+    if (!target) data.sections.push(target = { ...section, items: [] });
+    for (const item of items) {
+      const old = target.items.find((it) => it.id === item.id || (weekOf(item) && weekOf(it) === weekOf(item)));
+      if (old) {
+        const { title, when, caption, body } = item;
+        if (['title', 'when', 'caption', 'body'].some((key) => old[key].trim() && old[key] !== item[key])) replaced++;
+        Object.assign(old, { title, when, caption, body });
+      } else {
+        target.items.push(structuredClone(item));
+        added++;
+      }
+    }
+    if (target.items.every(weekOf)) target.items.sort((a, b) => weekOf(a) - weekOf(b));
+  }
+  return { data, added, replaced };
+}
+
 /** Đổi dữ liệu của trang cũ (Firebase: personal, theme, sections) sang cấu trúc mới. */
 function fromLegacy(old) {
   const next = emptyPortfolio();
